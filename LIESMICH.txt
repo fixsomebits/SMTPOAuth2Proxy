@@ -1,0 +1,1596 @@
+﻿===============================================================================
+ FixSomeBits SMTPOAuth2Proxy - ANLEITUNG
+===============================================================================
+
+SMTPOAuth2Proxy ist ein kleines Windows-Programm im Infobereich der
+Taskleiste (Tray). Damit können E-Mail-Programme und Geräte, die nur die
+alte SMTP-Anmeldung mit Benutzername und Passwort kennen, über moderne
+Anbieter senden - Microsoft 365 / Outlook.com und Google Workspace /
+Gmail -, die inzwischen eine Anmeldung per OAuth2 verlangen.
+
+Diese Anleitung erklärt, was das Programm macht, wie man es benutzt und wie
+man die nötige App-Registrierung bei Microsoft und Google einrichtet.
+
+Das Projekt beruht auf dem Konzept und Aufbau von email-oauth2-proxy von
+Simon Robinson (https://github.com/simonrob/email-oauth2-proxy, Apache
+License 2.0). SMTPOAuth2Proxy ist eine eigenständige Umsetzung in AutoIt,
+beschränkt auf SMTP. Wie email-oauth2-proxy steht es unter der Apache
+License, Version 2.0 - siehe LICENSE.txt und NOTICE.txt.
+
+Das Programm wird unentgeltlich als privates, nicht-kommerzielles Projekt
+bereitgestellt, OHNE JEDE GEWÄHR - siehe Haftungsausschluss in NOTICE.txt.
+Website: https://www.fixsomebits.net - Kontakt: info@fixsomebits.net
+
+The English version of this manual is the file README.txt.
+
+
+-------------------------------------------------------------------------------
+ 1. WOZU BRAUCHE ICH DAS?
+-------------------------------------------------------------------------------
+
+Microsoft und Google haben die einfache SMTP-Anmeldung mit "Benutzername
+und Passwort" an ihren Mailservern abgeschaltet oder schalten sie gerade
+ab. Stattdessen meldet man sich mit OAuth2 an: mit einer Anmeldung im
+Browser und einem kurzlebigen Zugriffstoken statt eines festen Passworts.
+
+Moderne E-Mail-Programme (Outlook, Thunderbird, Apple Mail, ...) können
+das selbst. Viele ältere Geräte und Programme können es nicht - Drucker und
+Scanner mit "Scan to E-Mail", NAS-Geräte, Backup-Software,
+Überwachungstools, eigene Anwendungen und so weiter. Sie kennen nur
+Benutzername und Passwort.
+
+SMTPOAuth2Proxy sitzt dazwischen: Ihr altes Gerät spricht mit ihm wie
+bisher (lokaler SMTP-Server, Benutzername/Passwort), und der Proxy
+übernimmt im Hintergrund die OAuth2-Anmeldung und die Erneuerung der Tokens
+beim echten Mailserver.
+
+
+-------------------------------------------------------------------------------
+ 2. VORAUSSETZUNGEN
+-------------------------------------------------------------------------------
+
+  - Windows 10, Windows 11 oder Windows Server 2019 / 2022 / 2025 mit
+    "Desktopdarstellung" (Desktop Experience). Das Programm verwendet ein
+    Symbol im Infobereich und braucht dafür die normale Windows-Oberfläche
+    (Explorer) - eine "Server Core"-Installation hat diese nicht. Die
+    Angaben zu Windows Server beruhen auf einer technischen Prüfung der
+    verwendeten Bestandteile (Windows PowerShell, DPAPI und andere, die auf
+    dem Server genauso vorhanden sind), nicht auf Tests mit einem echten
+    Windows Server - falls dort etwas anders ist, melden Sie es bitte.
+  - Windows PowerShell (in Windows enthalten) - stellt intern die
+    verschlüsselte Verbindung zum Mailserver her (TLS 1.2 oder, ab Windows
+    11 / Server 2022, TLS 1.3). Erlaubt eine Gruppenrichtlinie nur
+    signierte PowerShell-Skripte, kann der Hilfsprozess nicht starten; im
+    Protokoll steht dann "Helper error output: ..." mit der Meldung von
+    PowerShell (siehe "Keine Verbindung funktioniert ... PowerShell" in
+    Abschnitt 10).
+    Das Programm schreibt dieses kleine Hilfsskript
+    (SMTPOAuth2Proxy-RelayHelper.ps1) bei jedem Start neben sich - der
+    Programmordner muss also für den Benutzer, unter dem es läuft,
+    beschreibbar sein (das gilt auch für die INI-Datei und den Ordner
+    "log").
+  - Ein Windows-Benutzer, der angemeldet bleibt: Das Programm läuft in der
+    Sitzung dieses Benutzers (Symbol im Infobereich). Mit "Autostart"
+    (Abschnitt 5) startet es, wenn sich dieser Benutzer anmeldet - nach
+    einem Neustart des PCs läuft es also erst, wenn sich jemand angemeldet
+    hat.
+  - Ein Konto bei Microsoft 365 / Outlook.com oder Google Workspace /
+    Gmail, über das Sie senden möchten.
+  - Für diese Konten eine "App-Registrierung", die Sie selbst in der
+    Verwaltung von Microsoft oder Google anlegen - siehe Abschnitte 12 und
+    13. Das ist einmal pro Anbieter nötig (nicht pro Konto) und wird von
+    Microsoft und Google verlangt, nicht von diesem Programm.
+
+
+-------------------------------------------------------------------------------
+ 3. SO FUNKTIONIERT ES
+-------------------------------------------------------------------------------
+
+Für jedes eingerichtete E-Mail-Konto öffnet das Programm auf Ihrem PC einen
+kleinen lokalen SMTP-Anschluss (z. B. 127.0.0.1, Port 1587). Im alten Gerät
+oder Programm tragen Sie diese Adresse und diesen Port statt des echten
+Mailservers ein, dazu Benutzername und ein selbst gewähltes lokales
+Passwort (siehe Abschnitt 8).
+
+Wenn das Gerät sich verbindet und eine E-Mail sendet, macht der Proxy
+Folgendes:
+  1. Er prüft Benutzername und lokales Passwort.
+  2. Er besorgt ein gültiges OAuth2-Zugriffstoken für das echte Konto
+     (beim ersten Mal über die Anmeldung im Browser, danach wird das Token
+     automatisch im Hintergrund erneuert - ohne weitere Anmeldungen).
+  3. Er öffnet eine eigene verschlüsselte Verbindung (TLS) zum echten
+     Mailserver und leitet die Nachricht darüber weiter.
+
+Das Gerät sieht weder das echte Passwort noch die OAuth2-Tokens - es
+spricht immer nur mit dem Proxy auf Ihrem PC.
+
+
+-------------------------------------------------------------------------------
+ 4. ERSTER START
+-------------------------------------------------------------------------------
+
+Beim ersten Start (noch kein Konto eingerichtet) öffnet sich das Fenster
+"Kontoeinstellungen" von selbst, damit Sie das erste Konto anlegen können.
+Was einzutragen ist, steht in Abschnitt 7.
+
+Danach läuft das Programm unauffällig weiter und zeigt nur ein Symbol im
+Infobereich der Taskleiste - das Schließen der Kontoeinstellungen beendet
+das Programm nicht.
+
+
+-------------------------------------------------------------------------------
+ 5. DAS SYMBOL IM INFOBEREICH UND SEIN MENÜ
+-------------------------------------------------------------------------------
+
+Ein Rechtsklick (je nach Windows-Einstellung auch ein Linksklick) auf das
+Symbol öffnet das Menü. Von oben nach unten:
+
+  - Name und Version des Programms (z. B. "SMTPOAuth2Proxy  v1.3.2") - ein
+    Klick darauf öffnet das Über-Fenster (Version, Kurzbeschreibung,
+    Herkunft und Links zur Website und zum Projekt).
+  - Ein Eintrag je Konto mit seinem Zustand. Das Symbol davor zeigt den
+    Anbieter: blaues "M" = Microsoft 365 / Outlook.com, rotes "G" = Google,
+    grauer Umschlag = benutzerdefinierter OAuth2-Anbieter. (Das sind
+    einfache eigene Symbole, nicht die Logos der Anbieter.)
+
+      [deaktiviert]           Das Konto ist ausgeschaltet (siehe "Ein/Aus"
+                              in den Kontoeinstellungen) und nimmt keine
+                              Verbindungen an. Ein Klick erinnert daran,
+                              es zuerst dort einzuschalten.
+
+      [Anmeldung erforderlich]  Das Konto braucht eine neue OAuth2-
+                              Anmeldung - es wurde gerade erst angelegt,
+                              oder die frühere Anmeldung ist abgelaufen
+                              oder wurde widerrufen. Ein Klick öffnet den
+                              Browser zum Anmelden.
+
+      [angemeldet]            Das Konto ist bereit. Ein Klick fragt, ob Sie
+                              sich wirklich erneut anmelden möchten (etwa
+                              um im Browser ein anderes Konto zu wählen).
+
+  - Einstellungen   Untermenü mit diesen Einträgen:
+      Konten        Öffnet die Kontoeinstellungen (Abschnitt 6) - die Liste
+                    der Konten und alles, was man damit machen kann.
+      Erweitert     Öffnet die allgemeinen Einstellungen, die für alle
+                    Konten gelten: Protokoll (Detailstufe, Aufteilung,
+                    Leeren beim Start), Ports, Verbindungs- und Zeitlimits
+                    und die Warnungen im Protokoll - siehe Abschnitt 14.
+                    Jedes Feld erklärt sich selbst, wenn Sie mit der Maus
+                    darauf zeigen. "Speichern" schreibt die Werte in die
+                    INI-Datei, und das laufende Programm verwendet sie
+                    sofort; "Abbrechen" (oder das X) verwirft alle
+                    Änderungen; "Standardwerte" trägt die Vorgaben ein
+                    (gespeichert wird erst mit "Speichern").
+      Benachrichtigungen  Öffnet das Fenster für Benachrichtigungen aufs
+                    Handy (ntfy, Telegram), an einen Webhook (Teams, Slack,
+                    ...), an einen eigenen Befehl und für den Heartbeat,
+                    der Alarm auslöst, wenn der Proxy ausfällt - siehe
+                    Abschnitt 15.
+      Autostart     Ankreuzbarer Eintrag - mit Häkchen startet das Programm
+                    automatisch, wenn Sie sich bei Windows anmelden. Wirkt
+                    nur beim kompilierten Programm (der .exe); beim Start
+                    als Skript erscheint nur ein Hinweis.
+      Sprache       Sprache des Programms: "Automatisch" (Anzeigesprache
+                    von Windows: Deutsch, sonst Englisch), "Deutsch" oder
+                    "English". Die Änderung gilt sofort. Das Protokoll
+                    bleibt immer Englisch, damit man nach Meldungen suchen
+                    und sie vergleichen kann.
+  - Protokoll öffnen  Öffnet die Protokolldatei (siehe Abschnitt 10) mit dem
+                    Programm, das auf Ihrem PC für .log-Dateien zuständig
+                    ist (normalerweise der Editor).
+  - Beenden         Beendet das Programm vollständig. Sind gerade
+                    Verbindungen aktiv (möglicherweise wird eine E-Mail
+                    übertragen), wird vorher nachgefragt; nach der
+                    Bestätigung werden sie sofort getrennt.
+
+Zeigen Sie mit der Maus auf das Symbol, erscheint ein kurzer Zustand: wie
+viele E-Mails heute gesendet (und gegebenenfalls vom Mailserver abgelehnt)
+wurden, wie viele Verbindungen gerade aktiv sind und der letzte Fehler mit
+Uhrzeit - liegt er nicht am heutigen Tag, auch mit Datum in derselben
+Schreibweise wie im Protokoll ("2026-10-12 14:23"), damit Sie dort danach
+suchen können. Am Tag des Programmstarts zählt der Zähler erst ab dem
+Start; dann steht dort "Seit HH:MM: ... gesendet", ab dem nächsten Tag
+"Heute: ... gesendet".
+
+Hinweis: Solange das Menü geöffnet ist, ist das Programm angehalten (eine
+Eigenheit von AutoIt) - in dieser Zeit wird kein Gerät bedient, und nach
+etwa 3 Sekunden steht die Warnung "main loop was not serviced" im Protokoll
+(Abschnitt 10). Lassen Sie das Menü also nicht länger offen als nötig.
+
+
+-------------------------------------------------------------------------------
+ 6. DIE KONTOEINSTELLUNGEN
+-------------------------------------------------------------------------------
+
+Das Fenster (Menü: Einstellungen -> Konten) zeigt alle eingerichteten Konten
+mit Anbieter, lokalem Port, lokaler Adresse, Server, STARTTLS, ob ein
+lokales Passwort gesetzt ist, und dem Anmeldezustand. Wählen Sie eine Zeile
+aus und verwenden Sie die Schaltflächen darunter (ein Doppelklick auf eine
+Zeile entspricht "Bearbeiten"):
+
+  Neu               Ein neues Konto anlegen - siehe Abschnitt 7.
+
+  Bearbeiten        Die Einstellungen eines Kontos ändern (Serveradresse,
+                    Client-ID, lokales Passwort, ...). Die E-Mail-Adresse
+                    selbst lässt sich hier nicht ändern; löschen Sie dafür
+                    das Konto und legen Sie es neu an.
+
+  Ein/Aus           Schaltet den lokalen Anschluss eines Kontos
+                    vorübergehend ein oder aus, ohne seine Einstellungen zu
+                    löschen. Beim Ausschalten werden laufende Verbindungen
+                    dieses Kontos sofort getrennt.
+
+  Löschen           Entfernt ein Konto und seinen lokalen Anschluss
+                    dauerhaft. Vorher wird nachgefragt, weil sich das nicht
+                    rückgängig machen lässt.
+
+  Test-E-Mail       Sendet eine Testnachricht über das ausgewählte Konto -
+                    siehe Abschnitt 9.
+
+  Verbindungstest   Prüft die ganze Kette für das ausgewählte Konto -
+                    Verbindung und Verschlüsselung zum Mailserver, das
+                    Anmeldetoken und die Anmeldung selbst -, OHNE eine
+                    E-Mail zu senden. Das dauert einige Sekunden; so lange
+                    steht "Teste ..." auf der Schaltfläche. Danach wird das
+                    Ergebnis mit der Dauer angezeigt und protokolliert.
+
+
+-------------------------------------------------------------------------------
+ 7. EIN NEUES KONTO ANLEGEN - FELD FÜR FELD
+-------------------------------------------------------------------------------
+
+Klicken Sie in den Kontoeinstellungen auf "Neu":
+
+  Anbieter             "Microsoft 365 / Outlook.com", "Google Workspace /
+                       Gmail" oder "Benutzerdefiniert" für alle anderen,
+                       die eine übliche SMTP-Anmeldung per OAuth2 anbieten.
+                       Bei Microsoft und Google werden Serveradresse, Port
+                       und OAuth2-Adressen automatisch ausgefüllt.
+
+  E-Mail-Adresse       Die echte Postfachadresse, über die Sie senden
+                       möchten (z. B. name@ihrefirma.de).
+
+  Lokales Passwort     Das ist NICHT Ihr Passwort bei Microsoft oder
+                       Google, sondern ein selbst ausgedachtes, das nur
+                       zwischen Ihrem lokalen Gerät und diesem Proxy
+                       verwendet wird. Mindestens 8 Zeichen. Sie tragen es
+                       (zusammen mit der E-Mail-Adresse) in den
+                       SMTP-Einstellungen des alten Geräts oder Programms
+                       ein - siehe Abschnitt 8.
+
+  Lokaler Port         Der Port, auf dem der Proxy für dieses Konto auf
+                       Ihrem PC lauscht (ein freier Port wird
+                       vorgeschlagen). Diesen Port stellen Sie im Gerät
+                       ein. Erlaubt: 1024-65535.
+
+  Lokale Adresse       Vorgabe 127.0.0.1 - nur Ihr eigener PC kann sich
+                       verbinden. Lesen Sie Abschnitt 8 und Abschnitt 11
+                       (Sicherheitshinweise), bevor Sie das ändern, um
+                       andere Geräte im Netzwerk zuzulassen: entweder
+                       0.0.0.0 (alle Netzwerkschnittstellen dieses PCs)
+                       oder eine bestimmte IP-Adresse dieses PCs (z. B.
+                       192.168.1.50), um nur diese eine Schnittstelle zu
+                       öffnen. Eine bestimmte Adresse funktioniert nur
+                       zuverlässig, wenn sie am Netzwerkadapter fest
+                       eingestellt ist - kommt sie per DHCP und ändert
+                       sich, startet der Anschluss nicht mehr, bis dieses
+                       Feld angepasst ist. Nur IPv4-Adressen.
+
+  Serveradresse,       Der echte Mailserver, an den weitergeleitet wird. Bei
+  Serverport           Microsoft und Google automatisch ausgefüllt.
+
+  STARTTLS verwenden   Bei Microsoft/Google die Vorgabe belassen; nur
+                       ändern, wenn Ihr "Benutzerdefiniert"-Anbieter etwas
+                       anderes braucht.
+
+  Client-ID,           Kennzeichnen Ihre eigene App-Registrierung beim
+  Mandanten-ID,        Anbieter - wie Sie sie erhalten, steht in Abschnitt
+  Client-Geheimnis     12 (Microsoft) und 13 (Google). Die Mandanten-ID
+                       (Verzeichnis-ID) gibt es nur bei Microsoft, sie kann
+                       meist leer bleiben. Das Client-Geheimnis (geheimer
+                       Clientschlüssel) ist bei Microsoft mit dem
+                       empfohlenen Anmeldeverfahren PKCE nicht nötig;
+                       Google vergibt für jede "Desktop-App" eines, das hier
+                       eingetragen werden sollte. Es wird bei der Eingabe
+                       verdeckt angezeigt.
+
+  Anmelde-URL,         Die OAuth2-Adressen des Anbieters und der Scope für
+  Token-URL, Scope     das Senden über SMTP. Bei Microsoft und Google
+                       ausgefüllt und gesperrt; nur bei "Benutzerdefiniert"
+                       tragen Sie sie selbst ein - beide URLs müssen mit
+                       https:// beginnen. Die Werte stehen in der
+                       OAuth2-Dokumentation Ihres Anbieters.
+
+Klicken Sie auf "Speichern & anmelden" - das Konto wird gespeichert, und Ihr
+Browser öffnet sich, damit Sie sich anmelden und den Zugriff erlauben.
+Danach ist das Konto einsatzbereit.
+
+
+-------------------------------------------------------------------------------
+ 8. E-MAIL-PROGRAMM ODER GERÄT EINSTELLEN
+-------------------------------------------------------------------------------
+
+Verwenden Sie im alten Gerät oder Programm diese SMTP-Einstellungen:
+
+  Server / Host        Die IP-Adresse des PCs, auf dem dieses Programm
+                       läuft - läuft das sendende Programm auf demselben PC,
+                       die Adresse 127.0.0.1 (warum nicht "localhost",
+                       steht unten im Hinweis zu IPv6).
+  Port                 Der "Lokale Port" des Kontos.
+  Verschlüsselung      Keine (kein SSL und kein STARTTLS für die
+                       Verbindung vom Gerät zum Proxy - diese bleibt auf
+                       Ihrem PC bzw. in Ihrem Netzwerk; der Proxy baut
+                       selbst eine eigene, verschlüsselte Verbindung zum
+                       echten Mailserver auf).
+  Benutzername         Die E-Mail-Adresse des Kontos.
+  Passwort             Das lokale Passwort, das Sie beim Anlegen des Kontos
+                       gewählt haben (nicht das echte Microsoft-/Google-
+                       Passwort).
+
+Ist das Gerät ein anderes als dieser PC (im selben Netzwerk), sind zwei
+Änderungen nötig: Stellen Sie die "Lokale Adresse" des Kontos (siehe
+Abschnitt 7) auf 0.0.0.0 (alle Netzwerkschnittstellen) oder auf die
+LAN-IP-Adresse des PCs mit SMTPOAuth2Proxy, und erlauben Sie eingehende
+Verbindungen zu diesem Port in der Windows-Firewall. Lesen Sie vorher
+Abschnitt 11 (Sicherheitshinweise) - in der Vorgabe (127.0.0.1) kann kein
+anderes Gerät den Proxy erreichen, und diesen Schutz geben Sie damit auf.
+
+Hinweis zu IPv6: Der lokale Anschluss des Programms versteht nur
+IPv4-Adressen (127.0.0.1, 0.0.0.0 oder eine bestimmte IPv4-Adresse) und ist
+nicht über IPv6 erreichbar. Das spielt normalerweise keine Rolle. Hat ein PC
+aber IPv4- und IPv6-Adressen, versuchen manche Mail-Programme bei einem
+Namen wie "localhost" zuerst IPv6 (::1) und scheitern dann, statt auf IPv4
+auszuweichen. Ein Beispiel ist das Kommandozeilenprogramm mailsend.exe -
+geben Sie ihm 127.0.0.1 statt "localhost" an (meist die einfachere Lösung)
+oder die Option "-4" (IPv4 erzwingen). Erreicht ein Gerät oder Programm den
+Proxy trotz richtiger Einstellungen nicht, tragen Sie dort direkt 127.0.0.1
+(oder die IPv4-Adresse im LAN) statt eines Namens ein und suchen Sie
+notfalls nach einer Option "IPv4 erzwingen".
+
+
+-------------------------------------------------------------------------------
+ 9. EINE TEST-E-MAIL SENDEN
+-------------------------------------------------------------------------------
+
+Wählen Sie in den Kontoeinstellungen ein Konto aus und klicken Sie auf
+"Test-E-Mail". Geben Sie eine Empfängeradresse ein (vorausgefüllt mit der
+Adresse des Kontos, um sich selbst einen Test zu senden) und klicken Sie auf
+"Test-E-Mail senden". Auch das Feld "Absender (From)" ist mit der Adresse
+des Kontos vorausgefüllt - wozu es dient, steht unten unter "Mit einer
+anderen Adresse senden". Das Ergebnis (Erfolg oder die genaue Fehlermeldung
+des Servers) erscheint direkt im Fenster, zusammen mit der Dauer: unter
+einer Minute in Millisekunden (z. B. "5342ms"), ab einer Minute als
+Minuten:Sekunden.Millisekunden (z. B. "1:34.250"). Derselbe Wert steht auch
+im Protokoll.
+
+Zwei Zusatzoptionen helfen zu prüfen, wie große oder ungewöhnliche
+Nachrichten übertragen werden:
+
+  Große Test-E-Mail senden   Sendet eine viel größere Nachricht mit
+                             erzeugtem Text und HTML statt der kurzen.
+
+  Zufallsdatei anhängen      Hängt eine zufällig erzeugte Datei der
+                             gewählten Größe an (500 KB bis 20 MB).
+
+Eine große E-Mail oder ein großer Anhang dauert merklich länger - das ist
+normal und hängt von Ihrer Verbindung und der Bearbeitungszeit des
+Mailservers ab. Zum Vergleich, gemessen mit Microsoft 365: Eine Test-E-Mail
+ohne Anhang dauert etwa 2-3 Sekunden (das meiste davon sind der Start des
+Hilfsprozesses und die Anmeldung), eine mit 5 MB Anhang etwa 6 Sekunden.
+
+Mit einer anderen Adresse senden (freigegebenes Postfach, "Senden als")
+
+Der Proxy meldet sich am Mailserver immer mit dem eingerichteten Konto an
+(z. B. info@...). Die Absenderadresse einer E-Mail - SMTP "MAIL FROM" und
+die Zeile "From:" - gibt er unverändert weiter. Ein Gerät darf also auch mit
+einer anderen Adresse senden, z. B. der eines freigegebenen Postfachs wie
+rechnung@... - aber nur, wenn der Mailserver das dem angemeldeten Konto
+erlaubt. Der Proxy selbst prüft oder ändert den Absender nicht und braucht
+für ein freigegebenes Postfach kein eigenes Konto.
+
+Bei Microsoft 365 braucht das Konto die Berechtigung "Senden als" (Send As)
+für dieses Postfach:
+  - Exchange Admin Center: Empfänger -> Postfächer (bzw. freigegebene
+    Postfächer) -> das Postfach -> Delegierung -> "Senden als" -> das Konto
+    hinzufügen, mit dem sich der Proxy anmeldet.
+  - Oder in der Exchange Online PowerShell:
+      Add-RecipientPermission -Identity rechnung@ihre-domain `
+          -Trustee info@ihre-domain -AccessRights SendAs
+  - Bis eine neue Berechtigung wirkt, kann es bis zu etwa einer Stunde
+    dauern.
+  - "Senden im Auftrag von" (Send on behalf) reicht für das Senden über
+    SMTP NICHT - dort gilt nur "Senden als".
+
+So prüfen Sie es: "Test-E-Mail" öffnen, die andere Adresse unter "Absender
+(From)" eintragen und senden. Fehlt die Berechtigung, lehnt der Server die
+Nachricht ab (typisch: "554 5.2.252 SendAsDenied" oder "550 5.7.60 ... not
+have permissions to send as this sender"); im Ergebnis steht dann, was zu
+ändern ist. Klappt es, meldet das Fenster, dass "Senden als" funktioniert -
+prüfen Sie in der empfangenen E-Mail, ob die andere Adresse als Absender
+erscheint. Wird die E-Mail eines Geräts aus diesem Grund abgelehnt, steht
+derselbe Hinweis bei der Warnung "did NOT accept the e-mail" im Protokoll.
+
+Kopien in "Gesendete Elemente": Die Kopie einer solchen E-Mail liegt
+normalerweise im Postfach des angemeldeten Kontos. Soll zusätzlich eine im
+freigegebenen Postfach liegen, schalten Sie das in der Exchange Online
+PowerShell ein:
+    Set-Mailbox rechnung@ihre-domain -MessageCopyForSentAsEnabled $true
+Ob bei Versand über SMTP überhaupt eine Kopie entsteht, prüfen Sie am besten
+mit einer Test-E-Mail.
+
+Für weitere Adressen des EIGENEN Postfachs (Aliasse) gibt es in Exchange
+Online eine eigene Einstellung für die ganze Organisation ("Senden von
+Aliassen"); prüfen Sie mit einer Test-E-Mail, ob Ihr Mandant das über SMTP
+erlaubt.
+
+
+-------------------------------------------------------------------------------
+ 10. PROTOKOLL UND FEHLERSUCHE
+-------------------------------------------------------------------------------
+
+Das Programm führt sein Protokoll im Ordner "log" neben sich:
+log\SMTPOAuth2Proxy.log. Es gibt nur diese EINE Protokolldatei - auch die
+Meldungen des PowerShell-Hilfsprozesses, der mit dem Mailserver spricht,
+stehen darin. Das Protokoll ist immer in Englisch geschrieben, auch wenn das
+Programm auf Deutsch läuft.
+Erreicht es die Größe "MaxLogSizeMB" (Standard 10 MB, Abschnitt 14), wird es
+in SMTPOAuth2Proxy.1.log umbenannt (ältere Teile rücken auf .2, .3, ...;
+aufgehoben werden "LogGenerations" Teile, Standard 5) und eine neue Datei
+begonnen - es wächst also nie unbegrenzt.
+
+Zeilen des PowerShell-Hilfsprozesses beginnen mit "Helper" und der
+zugehörigen Verbindung, z. B.
+  Helper [socket 1752 | 192.168.1.5:50639 | PID 1280]: TLS upgrade
+    successful (Tls13).
+  Helper error [socket 1752 | 192.168.1.5:50639 | PID 1280]: Error
+    sending to server: ...
+oder "[test e-mail | ...]" / "[connection test | ...]" für die Tests in den
+Kontoeinstellungen. "Helper error"-Zeilen werden immer geschrieben, die
+normalen "Helper"-Zeilen (Start, Verbindung, TLS, Ende mit Bytezahlen) erst
+ab "LogLevel" 6 (Abschnitt 14). Senden mehrere Geräte gleichzeitig, stehen
+ihre Zeilen durcheinander; suchen Sie nach der Socketnummer, um eine
+einzelne Verbindung zu sehen (z. B. in PowerShell:
+Select-String "socket 1752" .\log\SMTPOAuth2Proxy.log).
+
+Das Protokoll enthält Anmeldungen, Verbindungen und alle Fehler. Wenn etwas
+nicht funktioniert, sehen Sie zuerst hier nach. Sie können es auch über
+"Protokoll öffnen" im Menü öffnen.
+
+Neben Fehlern gibt es einige Zeilen, die für sich genommen kein Problem
+sind:
+
+  "E-mail relayed: From=... To=... Subject=..."
+    Normaler Eintrag für eine weitergeleitete Nachricht - siehe dazu den
+    Hinweis zum Datenschutz in Abschnitt 11. Die Zeile wird geschrieben,
+    sobald Ihr Gerät die Nachricht vollständig an den Proxy übergeben hat;
+    die Antwort des echten Mailservers folgt einen Moment später (ab
+    LogLevel 8 als eigene Zeile "Timing: real server acknowledged the
+    message ..." mit dem Antwortcode).
+
+    Enthält ein Betreff Umlaute, andere Sonderzeichen oder Emojis, überträgt
+    ihn das sendende Programm kodiert, was wie =?UTF-8?B?...?= oder
+    =?UTF-8?Q?...?= aussieht. Der Proxy entschlüsselt das für das Protokoll,
+    damit der Betreff lesbar ist. Das betrifft nur die Protokollzeile - die
+    Nachricht selbst wird völlig unverändert weitergegeben. Unterstützt
+    werden UTF-8 und die üblichen westlichen Zeichensätze (z. B.
+    ISO-8859-1, Windows-1252); alles andere steht in der kodierten Form im
+    Protokoll.
+
+  "Warning: connection ... has been open for over Ns without completing
+  authentication"
+    Erscheint einmal für eine Verbindung, deren Anmeldung ungewöhnlich lange
+    dauert (oder nie kommt) - oft nur ein langsames Netzwerk, bei häufigem
+    Auftreten aber einen Blick wert.
+
+  "Note: authenticated connection ... has been idle for over Ns"
+    Erscheint (auch wiederholt) für eine offene Verbindung, über die gerade
+    nichts gesendet wird - normal, wenn das sendende Programm die Verbindung
+    für später offen hält.
+
+  "Notification queued ..." / "Notification [...]: ..."
+    Eine Benachrichtigung wurde zum Senden übergeben, und das Ergebnis des
+    Sendens (Abschnitt 15). Fehlgeschlagenes Senden steht als "Notification
+    error [...]: ..." mit dem Grund im Protokoll.
+
+  "Timing: ..."
+    Erscheint erst ab "LogLevel" 8 (siehe Abschnitt 14) - zeigt, wo die Zeit
+    beim Senden einer E-Mail bleibt (Token besorgen, Austausch mit dem
+    Server, Übertragung, Bestätigung des Servers). Nützlich, wenn das Senden
+    ungewöhnlich lange dauert.
+
+    Die Dauer steht wie im Test-E-Mail-Fenster (Abschnitt 9) unter einer
+    Minute in Millisekunden ("812ms"), darüber als
+    Minuten:Sekunden.Millisekunden ("1:34.250").
+
+    Am hilfreichsten sind diese beiden Zeilen:
+
+      "Timing: client finished sending the message body ... after
+      starting DATA"
+        Wie lange Ihr Gerät gebraucht hat, um die Nachricht zu übergeben.
+        Weil der Proxy die Daten schon während der Übergabe weiterleitet,
+        steckt darin auch die Zeit, die die Serververbindung brauchte.
+
+      "Timing: real server acknowledged the message (250) ... after the
+      client finished sending it"
+        Wie lange der echte Mailserver nach dem letzten Byte brauchte, um
+        die Nachricht anzunehmen - z. B. für seine Viren- oder Spamprüfung.
+        Die Zahl in Klammern ist der Antwortcode (250 = angenommen).
+
+  "Connection closed (...) - N connection(s) still active. Reason: ..."
+    Wird am Ende jeder Verbindung geschrieben. Nach dem ersten Satz folgen
+    der Grund für das Ende, welches Gerät verbunden war (IP-Adresse und
+    Port, wie in der Zeile "New connection"), Dauer und letzter Zustand,
+    wann Begrüßung, EHLO-Antwort und Anmeldung beim Gerät ankamen
+    ("Timeline"), welche Befehle das Gerät gesendet hat (nur die
+    Befehlswörter, nie Passwörter) und die letzte Antwort des Mailservers.
+    Hat das Gerät etwas gesendet, das der Proxy nicht lesen konnte, steht
+    auch das da - ein TLS-Handshake bedeutet, dass im Gerät SSL/TLS zum
+    Proxy eingestellt ist, was dieser nicht anbietet (siehe Abschnitt 8).
+    Hat der Hilfsprozess selbst einen Fehler gemeldet (z. B. weil PowerShell
+    sein Skript wegen einer Gruppenrichtlinie nicht ausführt), steht der
+    Text als "Helper error output: ..." dabei.
+    Endete die Verbindung mitten in einer E-Mail - das Gerät hatte mit der
+    Nachricht (DATA) begonnen, aber nie ihr Ende gesendet -, enthält die
+    Zeile "MESSAGE INCOMPLETE" mit der angekommenen Menge und dem Zeitpunkt
+    des letzten Teils. Der Mailserver verwirft eine solche Nachricht, es
+    wurde also nichts zugestellt; fast immer ist das sendende Programm
+    dabei abgestürzt oder beendet worden (sehen Sie im Ereignisprotokoll
+    dieses Geräts nach "Application Error"). Hatte das Gerät die Nachricht
+    vollständig gesendet, aber die Verbindung endete vor der Antwort des
+    Mailservers, steht dort, dass unklar ist, ob sie zugestellt wurde.
+
+  "Warning: the real server answered with an error ..." /
+  "Warning: the real server did NOT accept the e-mail ..." /
+  "Warning: the real server rejected the XOAUTH2 sign-in ..."
+    Die Fehlermeldung des echten Mailservers (jede Antwort, die mit 4 oder 5
+    beginnt), immer protokolliert, zusammen mit dem, worauf er geantwortet
+    hat.
+
+  "Token refresh for ... started (...)" /
+  "Token refresh for ... succeeded after ..." /
+  "Token refresh failed (...) after ..."
+    Das Programm erneuert das Anmeldetoken des Kontos bei Microsoft/Google
+    etwa stündlich, normalerweise rund 10 Minuten vor dem Ablauf
+    ("proactive") oder genau dann, wenn ein Gerät eines braucht ("on
+    demand"). Während dieser Anfrage kann das Programm nichts anderes tun;
+    an diesen Zeilen (mit Dauer) erkennen Sie, ob ein Gerät ohne Antwort
+    zufällig genau dann verbunden war.
+
+  "Warning: the main loop was not serviced for ..."
+    Das Programm erledigt immer nur eine Sache auf einmal. Hat es etwas
+    länger als "LoopBlockWarnMs" (Abschnitt 14) blockiert - eine langsame
+    Tokenanfrage an Microsoft/Google, ein hängender Hilfsprozess, Standby
+    des PCs -, konnte in dieser Zeit kein Gerät bedient werden; es sah
+    "verbunden, aber keine Antwort". Die Zeile nennt die Dauer und den
+    längsten Vorgang. Erklärt kein gemessener Vorgang die Pause, war
+    meistens nur das Traymenü geöffnet - so lange ist das Programm
+    angehalten. Eine Blockade, die nie endet, kann das blockierte Programm
+    nicht selbst protokollieren: Bekommt ein Gerät überhaupt keine Antwort,
+    prüfen Sie vor einem Neustart, ob das Traymenü noch reagiert und wie
+    viel CPU das Programm im Task-Manager braucht.
+
+  "Warning: connection from ... refused - the limit of N simultaneous
+  connections (MaxConnections) is reached"
+    Es waren mehr Geräte gleichzeitig verbunden, als "MaxConnections"
+    (Abschnitt 14) erlaubt; das überzählige wurde sofort abgewiesen (es
+    versucht es normalerweise etwas später erneut). Höchstens alle 10
+    Sekunden, mit der Zahl der seitdem abgewiesenen Verbindungen.
+
+  "Connection test for ... succeeded / failed ..."
+    Das Ergebnis des "Verbindungstests" in den Kontoeinstellungen
+    (Abschnitt 6).
+
+  "Warning: connection ... did not complete the login within ..." /
+  "Warning: signed-in connection ... had no data ... - closing it."
+    Eine hängende Verbindung wird nach "PreAuthTimeoutMs" bzw. "IdleCloseMs"
+    (Abschnitt 14) geschlossen, damit sie keinen Hilfsprozess dauerhaft
+    belegt.
+
+Damit ein Problem im Protokoll bleibt, bis Sie nachsehen können, schalten
+Sie unter Einstellungen -> Erweitert "Protokoll bei jedem Start leeren" aus
+("ClearLogOnStart", Abschnitt 14) - sonst löscht ein Neustart des Programms
+genau die Zeilen, die das Problem erklären würden. Das Protokoll wird bei
+zunehmender Größe automatisch aufgeteilt (siehe oben) und muss nicht von
+Hand gelöscht werden.
+
+Häufige Probleme:
+
+  Ein Gerät meldet eine Zeitüberschreitung oder verbindet sich, bekommt aber
+  keine Antwort
+    Der Proxy antwortet erst, wenn sein Hilfsprozess den echten Mailserver
+    erreicht hat (normalerweise nach 1-2 Sekunden; länger, wenn der PC
+    ausgelastet oder das Netzwerk langsam ist). Manche Programme warten nur
+    wenige Sekunden - mailsend.exe 1.20b z. B. 5 Sekunden (neuere 10
+    Sekunden); geben Sie ihm mit "-read-timeout 30" mehr Zeit. Wie lange
+    Begrüßung und Anmeldung wirklich dauerten, steht unter "Timeline" in der
+    Zeile "Connection closed".
+
+  Die Anmeldung hängt - "the real mail server did not answer the sign-in"
+    Nachdem sich das Gerät angemeldet hat, meldet sich der Proxy mit dem
+    OAuth2-Token am Mailserver an. Normalerweise antwortet dieser in
+    Sekundenbruchteilen. Bei einer Störung des Maildienstes (z. B. Microsoft
+    365) kann die Antwort lange ausbleiben - das Gerät würde dann ohne
+    erkennbaren Grund in sein eigenes Zeitlimit laufen. Deshalb gibt der
+    Proxy dem Gerät nach "AuthResultTimeoutMs" (Standard 20 Sekunden,
+    Abschnitt 14) einen vorübergehenden Fehler ("454 4.7.0 Temporary
+    authentication failure ...") und schließt die Verbindung; viele Geräte
+    versuchen es dann von selbst erneut. Im Protokoll steht die Warnung "the
+    real mail server did not answer the sign-in", und die Zeile "Connection
+    closed" nennt die Wartezeit. Etwas später klappt es meistens; passiert
+    es öfter, prüfen Sie den Dienststatus des Anbieters (Microsoft 365:
+    Admin Center -> Integrität -> Dienststatus).
+
+  Eine E-Mail mit großem Anhang braucht sehr lange
+    Das hängt vor allem von der Upload-Geschwindigkeit Ihrer
+    Internetverbindung ab und davon, wie schnell der Mailserver die
+    Nachricht annimmt. Um zu sehen, wo die Zeit bleibt, stellen Sie
+    "LogLevel" auf 8 (Abschnitt 14) und senden Sie erneut - die oben
+    beschriebenen "Timing: ..."-Zeilen zeigen Anmeldung, Übertragung und
+    Bestätigung getrennt. Sie können auch "Zufallsdatei anhängen" bei der
+    Test-E-Mail (Abschnitt 9) mit verschiedenen Größen ausprobieren. Prüfen
+    Sie außerdem, ob "TcpTimeoutMs" (Abschnitt 14) auf 0 steht - mit dem
+    AutoIt-eigenen Wert 100 dauert jeder SMTP-Befehl etwa eine Viertelsekunde
+    länger, und große Übertragungen laufen nur mit etwa 1 MB/s (5 MB in etwa
+    12 statt 6 Sekunden). "RelayDebugLog" beeinflusst die Geschwindigkeit
+    kaum (gemessen: 5 MB in 5,9 s mit, 6,2 s ohne), sollte im Normalbetrieb
+    aber 0 sein, damit das Protokoll klein bleibt.
+
+    Der Proxy liest den Inhalt einer Nachricht beim Weiterleiten nicht mit:
+    Nur der erste Teil (bis etwa 16 KB, also Absender, Empfänger und die
+    Betreffzeile) wird für die Protokollzeile "E-mail relayed" ausgewertet.
+    Alles danach, insbesondere der Anhang, wird ungeprüft durchgereicht.
+    Stünde ein Betreff erst nach den ersten 16 KB, bliebe er in der
+    Protokollzeile leer (die Nachricht selbst wird normal gesendet).
+
+  Eine Tokenerneuerung schlägt fehl, das Konto bleibt aber "angemeldet"
+    Nur die Antwort "invalid_grant" von Microsoft/Google bedeutet, dass die
+    gespeicherte Anmeldung nicht mehr gültig ist (widerrufen, abgelaufen,
+    Passwort geändert); nur dann ist eine neue Anmeldung nötig. Bei anderen
+    Fehlern bleibt die Anmeldung erhalten, und die Erneuerung wird mit
+    wachsenden Pausen (30 Sekunden bis 10 Minuten) erneut versucht.
+    "invalid_client" im Protokoll heißt meistens, dass das Client-Geheimnis
+    der App-Registrierung abgelaufen ist - tragen Sie das neue unter
+    Kontoeinstellungen -> Bearbeiten ein; eine neue Anmeldung im Browser ist
+    nicht nötig.
+
+  "Error: could not decrypt the ..." im Protokoll
+    Passwörter, Client-Geheimnis und Anmeldetokens sind für den
+    Windows-Benutzer auf dem PC verschlüsselt, der sie gespeichert hat
+    (Abschnitt 11). Wurde die INI-Datei von einem anderen PC oder
+    Benutzerkonto kopiert oder das Benutzerprofil zurückgesetzt, lassen sie
+    sich nicht mehr lesen. Tragen Sie das lokale Passwort und das
+    Client-Geheimnis unter Kontoeinstellungen -> Bearbeiten neu ein und
+    melden Sie sich über das Traymenü neu an.
+
+  "Anmeldung erforderlich" kommt immer wieder
+    Möglicherweise blockiert Ihre Organisation (bei Microsoft 365) mit
+    bedingtem Zugriff oder einer ähnlichen Richtlinie "Authentifiziertes
+    SMTP" für Ihr Konto - lassen Sie sich von Ihrer IT bestätigen, dass SMTP
+    AUTH für das Postfach erlaubt ist. Das ist eine Einstellung in
+    Microsoft 365, unabhängig von der App-Registrierung in Abschnitt 12.
+
+  Der lokale Port lässt sich nicht verwenden / ein anderes Konto verwendet
+  ihn schon
+    Jedes Konto braucht einen eigenen lokalen Port; beim Anlegen und
+    Bearbeiten wird gemeldet, wenn der gewählte schon belegt ist.
+
+  Keine Verbindung funktioniert - "Helper error output" nennt PowerShell-
+  Skripte, die deaktiviert, nicht signiert oder nicht erlaubt sind
+    Der Proxy startet für jede Verbindung ein kleines PowerShell-Skript
+    (SMTPOAuth2Proxy-RelayHelper.ps1 neben dem Programm) mit
+    "-ExecutionPolicy Bypass". Damit läuft das Skript normalerweise
+    unabhängig von der Einstellung in PowerShell - aber NICHT, wenn die
+    Ausführungsrichtlinie über eine Gruppenrichtlinie gesetzt ist: Diese hat
+    immer Vorrang. Typische Meldungen im Protokoll: "... cannot be loaded
+    because running scripts is disabled on this system" oder "... is not
+    digitally signed". Die Verbindung endet dann sofort ("the upstream
+    helper process (PowerShell) ended").
+
+    Prüfen: PowerShell auf diesem PC öffnen und ausführen:
+        Get-ExecutionPolicy -List
+    Zeigt "MachinePolicy" oder "UserPolicy" einen Wert (nicht "Undefined"),
+    stammt er aus einer Gruppenrichtlinie. "AllSigned" oder "Restricted"
+    verhindern dort den Hilfsprozess; "RemoteSigned", "Unrestricted" und
+    "Bypass" nicht (das Skript ist eine lokale Datei, keine aus dem
+    Internet).
+
+    Was ein Administrator tun kann (eines davon):
+      - Die Richtlinie ändern: Computerkonfiguration > Administrative
+        Vorlagen > Windows-Komponenten > Windows PowerShell >
+        "Skriptausführung aktivieren" auf "Lokale Skripts und
+        remotesignierte Skripts zulassen" (RemoteSigned). Das ist die
+        übliche Einstellung und blockiert weiterhin unsignierte Skripte aus
+        dem Internet.
+      - Nur diesen PC ausnehmen: in eine eigene OU verschieben oder die
+        Richtlinie über Sicherheitsfilter / WMI-Filter einschränken und dem
+        PC eine Richtlinie mit "RemoteSigned" geben.
+      - Nicht auf eine Signatur dieses einen Skripts setzen: Das Programm
+        schreibt es bei jedem Start neu, eine von Hand angebrachte Signatur
+        ginge also verloren.
+    Nach der Änderung "gpupdate /force" ausführen (oder den PC neu starten)
+    und das Programm neu starten.
+
+    Verwandt: Skriptregeln von AppLocker oder Windows Defender Application
+    Control (WDAC) können PowerShell in den "Constrained Language Mode"
+    versetzen, in dem der Hilfsprozess die nötigen Netzwerkfunktionen nicht
+    verwenden darf - im Protokoll stehen dann Fehler über nicht erlaubte
+    Typen oder Methoden. Abhilfe schafft eine Regel, die Skripte aus dem
+    Programmordner erlaubt (Pfadregel).
+
+  Das Gerät meldet "Verbindung verweigert" (connection refused)
+    Prüfen Sie, ob das Konto im Traymenü als [deaktiviert] steht und ob die
+    Windows-Firewall die Verbindung erlaubt, wenn das Gerät nicht dieser PC
+    ist. Hat der PC mit dem Proxy IPv4- und IPv6-Adressen, beachten Sie auch
+    den Hinweis zu IPv6 in Abschnitt 8.
+
+
+-------------------------------------------------------------------------------
+ 11. SICHERHEITSHINWEISE
+-------------------------------------------------------------------------------
+
+  - Client-Geheimnisse, lokale Passwörter und OAuth2-Tokens werden
+    verschlüsselt gespeichert (mit der Windows-eigenen DPAPI), gebunden an
+    das Windows-Benutzerkonto, unter dem das Programm läuft - sie lassen
+    sich nicht einfach in der Konfigurationsdatei lesen und unter einem
+    anderen Benutzerkonto oder auf einem anderen PC nicht entschlüsseln.
+  - Der lokale SMTP-Anschluss leitet nur nach richtiger Anmeldung mit
+    Benutzername und lokalem Passwort weiter.
+  - Die "Lokale Adresse" jedes Kontos (Abschnitt 7) ist in der Vorgabe
+    127.0.0.1 - die Loopback-Adresse, die nur Ihr eigener PC erreicht; kein
+    anderes Gerät im Netzwerk kann sich verbinden, unabhängig von der
+    Firewall. Zwei andere Werte sind möglich: 0.0.0.0 erlaubt Verbindungen
+    auf jeder Netzwerkschnittstelle dieses PCs, eine bestimmte IP-Adresse
+    dieses PCs (z. B. 192.168.1.50) nur auf der zugehörigen - nützlich,
+    wenn der PC mehrere Netzwerke hat und nur eines Zugriff haben soll.
+    Eine bestimmte Adresse funktioniert nur zuverlässig, wenn sie fest
+    eingestellt ist und nicht per DHCP kommt. Ändern Sie 127.0.0.1 nur, wenn
+    wirklich ein anderes Gerät dieses Konto erreichen muss, und denken Sie
+    daran: Ab dann schützt nur noch das lokale Passwort das Konto.
+  - Die Verbindung zwischen Gerät und Proxy ist nicht verschlüsselt.
+    Verwenden Sie eine andere "Lokale Adresse" daher nur in einem
+    vertrauenswürdigen lokalen Netzwerk - niemals über das Internet.
+  - Das Protokoll enthält Absender, Empfänger und Betreff jeder
+    weitergeleiteten E-Mail (nicht den Text und nicht die Anhänge) - gut für
+    die Fehlersuche, aber beim Datenschutz zu bedenken. Der Betreff steht
+    lesbar im Protokoll, auch wenn er kodiert übertragen wurde (Abschnitt
+    10).
+  - Passwörter und Anmeldetokens stehen nie im Protokoll, auch nicht in der
+    höchsten Detailstufe - Anmeldedaten werden durch einen Hinweis ersetzt.
+  - Höchstens "MaxConnections" (Standard 5) Geräte können gleichzeitig
+    verbunden sein (Abschnitt 14). Weitere werden abgewiesen, bevor das
+    Programm Arbeit für sie leistet - eine Flut von Verbindungen, z. B. von
+    einem defekten Gerät oder einem Netzwerkscanner, kann den PC also nicht
+    überlasten.
+  - "Autostart" (Traymenü, Einstellungen) trägt das Programm in der Registry
+    Ihres eigenen Windows-Benutzerkontos ein (Schlüssel "Run" unter
+    HKEY_CURRENT_USER) - nichts Systemweites, keine Administratorrechte. Das
+    Ausschalten entfernt den Eintrag wieder.
+
+
+===============================================================================
+ 12. OAUTH2-APP IN MICROSOFT ENTRA ID EINRICHTEN (Microsoft 365 / Outlook.com)
+===============================================================================
+
+Das ist einmal pro Organisation nötig (nicht pro Postfach). Sie brauchen
+das Recht, Anwendungen in Ihrem Microsoft-Entra-Mandanten zu registrieren -
+fragen Sie im Zweifel Ihre IT, auch wenn unten eine
+Administratorzustimmung nötig ist, die Sie nicht selbst geben können.
+
+  1. Öffnen Sie https://entra.microsoft.com und melden Sie sich an.
+
+  2. Gehen Sie links zu Anwendungen > App-Registrierungen und klicken Sie
+     auf "+ Neue Registrierung".
+
+  3. Geben Sie einen Namen ein (z. B. "SMTPOAuth2Proxy"). Wählen Sie unter
+     "Unterstützte Kontotypen" das Passende - bei einer einzelnen Firma
+     meistens "Nur Konten in diesem Organisationsverzeichnis".
+
+  4. Wählen Sie unter "Umleitungs-URI" die Plattform "Öffentlicher Client/
+     nativ" (manchmal "Mobile- und Desktopanwendungen") und tragen Sie ein:
+
+         http://localhost
+
+     (genau so, ohne Portnummer - der Proxy sucht sich bei jeder Anmeldung
+     selbst einen freien Port).
+
+  5. Klicken Sie auf "Registrieren". Notieren Sie von der Übersichtsseite
+     die "Anwendungs-ID (Client)" und die "Verzeichnis-ID (Mandant)" - Sie
+     tragen sie später in diesem Programm ein.
+
+  6. Gehen Sie links zu "Authentifizierung". Stellen Sie unter "Erweiterte
+     Einstellungen" die Option "Öffentliche Clientflows zulassen" auf Ja und
+     speichern Sie. Das ist für die Browser-Anmeldung ohne Client-Geheimnis
+     nötig, die dieses Programm verwendet.
+
+  7. Dieser Schritt ist nicht immer nötig: Bei der späteren Anmeldung fragt
+     der Browser normalerweise selbst nach der Zustimmung zu den
+     Berechtigungen SMTP.Send und offline_access. Viele Organisationen
+     erlauben ihren Benutzern aber nicht, selbst zuzustimmen - dann schlägt
+     die Anmeldung fehl, solange kein Administrator die Berechtigungen
+     vorab genehmigt hat. Außerdem empfiehlt Microsoft, Berechtigungen hier
+     einzutragen, auch wenn sie erst bei der Anmeldung angefordert werden.
+     Gehen Sie dazu zu "API-Berechtigungen", klicken Sie auf "+ Berechtigung
+     hinzufügen", wählen Sie "Microsoft Graph", dann "Delegierte
+     Berechtigungen", und fügen Sie hinzu:
+
+         SMTP > SMTP.Send
+         OpenId-Berechtigungen > offline_access
+
+     Verlangt Ihre Organisation eine Genehmigung, klicken Sie auf
+     "Administratorzustimmung für [Ihre Organisation] erteilen" (dafür ist
+     eventuell ein Administrator nötig).
+
+  8. Prüfen Sie, ob "Authentifiziertes SMTP" für das Postfach erlaubt ist,
+     über das Sie senden möchten. In vielen Mandanten ist es ausgeschaltet.
+     Ein Administrator kann es pro Postfach oder über eine
+     Authentifizierungsrichtlinie im Exchange Admin Center einschalten.
+
+Damit haben Sie alles für die Felder "Client-ID" und "Mandanten-ID" (siehe
+Abschnitt 7). Das "Client-Geheimnis" kann leer bleiben - hier wird das
+Anmeldeverfahren PKCE verwendet, das keines braucht. Das Verfahren ohne PKCE
+ist ebenfalls möglich und braucht eines, wird aber nicht empfohlen.
+
+
+===============================================================================
+ 13. OAUTH2-APP IN DER GOOGLE CLOUD CONSOLE EINRICHTEN (Gmail / Workspace)
+===============================================================================
+
+Das ist nur einmal nötig, nicht pro Postfach. Ein kostenloses Google-Konto
+genügt; ein bezahltes Google-Cloud-Abo ist nicht erforderlich. Die
+englischen Namen stehen hier, weil Google die Oberfläche je nach Sprache und
+Zeitpunkt unterschiedlich beschriftet.
+
+  1. Bei Google Cloud anmelden
+
+     Öffnen Sie https://console.cloud.google.com und melden Sie sich mit
+     Ihrem Google-Konto an.
+
+  2. Ein Projekt anlegen
+
+     Klicken Sie oben rechts neben dem Google-Cloud-Logo auf die
+     Projektauswahl und dann auf "New Project" (Neues Projekt). Geben Sie
+     einen erkennbaren Namen ein, z. B. "Gmail-SMTPOAuth2Proxy", oder wählen
+     Sie ein vorhandenes Projekt.
+
+  3. Die Gmail API aktivieren
+
+     Öffnen Sie "APIs & Services" > "Library", suchen Sie nach "Gmail API"
+     und klicken Sie auf "Enable".
+
+     Erst dadurch werden die Gmail-Scopes in der Auswahl angeboten.
+     SMTPOAuth2Proxy selbst sendet über den normalen SMTP-Dienst von Google
+     mit OAuth2/XOAUTH2 und verwendet die Gmail REST API nicht.
+
+  4. Den OAuth-Zustimmungsbildschirm einrichten
+
+     Öffnen Sie "Google Auth Platform". Wurde OAuth in diesem Projekt noch
+     nie eingerichtet, klicken Sie auf "Get started" und geben Sie ein:
+       - App name: ein erkennbarer Name, z. B. "SMTPOAuth2Proxy".
+       - User support email: Ihre eigene E-Mail-Adresse.
+     Klicken Sie auf "Next".
+
+     Wählen Sie unter "Audience":
+       - "Internal", wenn Sie Google Workspace verwenden und nur Konten
+         Ihrer eigenen Organisation die App nutzen.
+       - "External" für ein privates Gmail-Konto oder wenn Konten außerhalb
+         Ihrer Organisation die App nutzen. Mit einem normalen kostenlosen
+         @gmail.com-Konto wählen Sie "External".
+
+     Geben Sie unter "Contact information" noch einmal Ihre E-Mail-Adresse
+     ein, stimmen Sie der Vereinbarung zu und klicken Sie auf "Create".
+
+  5. Einen OAuth-Client anlegen
+
+     Öffnen Sie im Menü der Google Auth Platform "Clients" und klicken Sie
+     auf "Create Client". Wählen Sie als Application type "Desktop app",
+     geben Sie einen Namen ein, z. B. "SMTPOAuth2Proxy", und legen Sie den
+     Client an.
+
+     Google zeigt eine Client ID und ein Client secret - kopieren und
+     speichern Sie beide. Sie brauchen sie beim Einrichten des Kontos in
+     SMTPOAuth2Proxy.
+
+  6. Den Gmail-Scope hinzufügen
+
+     Öffnen Sie "Google Auth Platform" > "Data Access", klicken Sie auf "Add
+     or remove scopes" und fügen Sie hinzu:
+
+         https://mail.google.com/
+
+     Das ist der Scope, den Google für IMAP, POP und SMTP mit OAuth2/XOAUTH2
+     vorschreibt. Er gilt als "Restricted Scope".
+
+     Normalerweise verlangt Google für Apps mit solchen Scopes eine
+     Überprüfung. Für den privaten Gebrauch gibt es eine Ausnahme: Nutzen
+     nur Sie die App oder wenige Ihnen persönlich bekannte Personen, müssen
+     Sie sie nicht prüfen lassen. Bei der Anmeldung erscheint dann eine
+     Warnung vor einer nicht überprüften App. Speichern Sie die Änderungen.
+
+  7. Einen Testnutzer hinzufügen
+
+     Steht der "Publishing status" der App noch auf "Testing", öffnen Sie
+     "Google Auth Platform" > "Audience" und fügen Sie unter "Test users"
+     das Gmail-Konto hinzu, das SMTPOAuth2Proxy verwenden soll.
+
+     Zeigt Google "Ineligible accounts not added [...]", prüfen Sie, ob das
+     gewünschte Konto in der Liste der Testnutzer steht. Nur dann können Sie
+     die Meldung ignorieren.
+
+  8. Den Veröffentlichungsstatus setzen
+
+     Bei einer externen App im Status "Testing" begrenzt Google
+     Zustimmungen und Aktualisierungstokens auf sieben Tage, wenn Scopes wie
+     https://mail.google.com/ verwendet werden. Danach wäre jedes Mal eine
+     neue Anmeldung nötig.
+
+     Öffnen Sie für den Dauerbetrieb "Google Auth Platform" > "Audience" und
+     ändern Sie den Status auf "In production". Damit entfällt die
+     Sieben-Tage-Grenze. Zugriffstokens laufen weiterhin normal ab,
+     SMTPOAuth2Proxy holt sich aber mit dem gespeicherten
+     Aktualisierungstoken neue, solange dieses gültig ist.
+
+     Für den privaten Gebrauch kann die App ungeprüft bleiben. Google zeigt
+     dann eine Warnung und begrenzt die Zahl der Nutzer. Eine externe App
+     "In production" ist nicht mehr auf die zuvor eingetragenen Testnutzer
+     beschränkt.
+
+  9. Bei Google anmelden
+
+     Tragen Sie in SMTPOAuth2Proxy die Client-ID und das Client-Geheimnis
+     ein. Lassen Sie "Mandanten-ID" leer - das Feld gilt nur für Microsoft.
+     Speichern Sie das Konto und starten Sie die Anmeldung.
+
+     Google fragt bei jeder Anmeldung über dieses Programm nach Ihrer
+     Zustimmung - das ist gewollt: Nur dann gibt Google ein neues
+     Aktualisierungstoken aus, das das Programm braucht, um ohne weitere
+     Anmeldungen zu senden.
+
+     Bei einer externen, ungeprüften App kann "Google hasn't verified this
+     app" erscheinen. Das ist bei einer privaten App normal. Klicken Sie auf
+     "Advanced" und dann auf "Go to [Name Ihrer App] (unsafe)", um
+     fortzufahren und der App den Zugriff auf Ihr Google-Konto zu erlauben.
+
+     Nach erfolgreicher Anmeldung holt sich SMTPOAuth2Proxy bei Bedarf
+     automatisch neue Zugriffstokens.
+
+
+===============================================================================
+ 14. ERWEITERTE EINSTELLUNGEN (INI-DATEI)
+===============================================================================
+
+Das Programm speichert seine Einstellungen in SMTPOAuth2Proxy.ini neben dem
+Programm. Die Konten bearbeiten Sie in den Fenstern des Programms (siehe
+Abschnitte 6-8); die allgemeinen Einstellungen stehen im Abschnitt
+"[General]" dieser Datei (die für Benachrichtigungen in "[Notify]", siehe
+Abschnitt 15). Die meisten lassen sich im Traymenü unter Einstellungen ->
+Erweitert ändern (Abschnitt 5) - das wirkt sofort, ohne Neustart. Einige
+technische (MainLoopTickMs, AcceptCheckIntervalMs, RelayPollMs,
+TcpTimeoutMs) stehen bewusst nicht in diesem Fenster und lassen sich nur
+direkt in der Datei ändern; danach das Programm neu starten. Für den
+normalen Betrieb müssen Sie nichts davon anpassen. (Im Fenster "Erweitert"
+stehen Zeiten in Sekunden; in der INI-Datei sind Werte mit der Endung "Ms"
+Millisekunden.)
+
+  ClearLogOnStart          (Standard 1) Leert das Protokoll bei jedem
+                           Programmstart, statt es fortzuschreiben. Ältere
+                           Teile (.1.log, .2.log ...) bleiben erhalten.
+  Language                 (Standard auto) Sprache des Programms: auto
+                           (Anzeigesprache von Windows), de oder en. Wird
+                           normalerweise im Traymenü unter Einstellungen ->
+                           Sprache gewählt.
+  AuthPortStart            (Standard 8462) Der erste Port, der bei der Suche
+                           nach einem freien lokalen Port für die
+                           OAuth2-Anmeldung versucht wird. Nur ändern, wenn
+                           der Bereich mit etwas anderem kollidiert.
+  SmtpPortStart            (Standard 1587) Der erste Port, der beim Anlegen
+                           eines Kontos vorgeschlagen wird - nur ein
+                           Startwert, keine Grenze.
+  UseLogFile               (Standard 1) Ob überhaupt eine Protokolldatei
+                           geschrieben wird.
+  LogLevel                 (Standard 5; beim Start als Skript immer 9) Wie
+                           ausführlich das Protokoll ist:
+                           0-5 = Normalbetrieb: Start/Ende, Verbindungen mit
+                           Zusammenfassung, Anmeldungen, weitergeleitete
+                           E-Mails, Tokenerneuerungen, Warnungen und Fehler
+                           (auch "Helper error") - immer protokolliert.
+                           6 = dazu jeder SMTP-Befehl (Passwörter und Tokens
+                           sind immer verborgen) und die normalen
+                           "Helper"-Zeilen (Abschnitt 10).
+                           8 = dazu Zeitmessungen ("Timing: ...", Abschnitt
+                           10).
+                           9 = alles (Debug).
+                           Nur zur Fehlersuche erhöhen - das Protokoll
+                           wächst viel schneller. Unter Einstellungen ->
+                           Erweitert wirkt die Änderung sofort; nach dem
+                           Bearbeiten der INI-Datei von Hand das Programm
+                           neu starten.
+  AcceptCheckIntervalMs    (Standard 200) Wie oft das Programm nach neuen
+                           Verbindungen sieht, in Millisekunden.
+  MainLoopTickMs           (Standard 5) Wie lange die Hauptschleife
+                           höchstens wartet, wenn nichts zu tun ist. Während
+                           Daten übertragen werden, wartet sie gar nicht.
+  RelayPollMs              (Standard 2) Dasselbe im
+                           PowerShell-Hilfsprozess, der die Daten einer
+                           Verbindung überträgt.
+  StallWatchdogMs          (Standard 15000) Wie lange eine Anmeldung dauern
+                           darf, bevor einmalig eine Warnung protokolliert
+                           wird (siehe Abschnitt 10).
+  IdleWatchdogMs           (Standard 120000) Wie lange eine angemeldete
+                           Verbindung untätig sein darf, bevor (wiederholt)
+                           ein Hinweis protokolliert wird.
+  AuthRedirectTimeoutSec   (Standard 180) Wie lange das Programm auf den
+                           Abschluss der Anmeldung im Browser wartet.
+  HttpTimeoutMs            (Standard 15000) Zeitlimit für die Anfragen an
+                           Microsoft/Google, mit denen ein Anmeldetoken
+                           geholt oder erneuert wird.
+  ProactiveRefreshLeadSec  (Standard 600) Wie lange vor dem Ablauf ein
+                           Anmeldetoken im Hintergrund erneuert wird, statt
+                           zu warten, bis ein Gerät eines braucht.
+  LoopBlockWarnMs          (Standard 3000) War das Programm länger als so
+                           viele Millisekunden blockiert, steht "Warning:
+                           the main loop was not serviced" im Protokoll
+                           (Abschnitt 10). 0 = aus.
+  PreAuthTimeoutMs         (Standard 60000) Eine Verbindung, deren Anmeldung
+                           nach so vielen Millisekunden nicht abgeschlossen
+                           ist, wird geschlossen. 0 = nie.
+  AuthResultTimeoutMs      (Standard 20000) Hat der Mailserver die Anmeldung
+                           des Proxys (OAuth2/XOAUTH2) nach so vielen
+                           Millisekunden nicht beantwortet, erhält das Gerät
+                           einen vorübergehenden Fehler (454), und die
+                           Verbindung wird geschlossen (Abschnitt 10, "Die
+                           Anmeldung hängt"). Unter dem Zeitlimit des Geräts
+                           halten (oft 30 s). 0 = nie.
+  IdleCloseMs              (Standard 600000) Eine angemeldete Verbindung,
+                           auf der so viele Millisekunden in keiner Richtung
+                           Daten fließen, wird geschlossen (Microsoft selbst
+                           schließt untätige Verbindungen nach etwa 10
+                           Minuten). 0 = nie.
+  MaxConnections           (Standard 5) So viele Geräte können höchstens
+                           gleichzeitig verbunden sein; weitere werden
+                           sofort mit "421 too many connections" abgewiesen,
+                           bevor irgendetwas anderes geschieht (kein
+                           Hilfsprozess, keine Verbindung zum Mailserver).
+                           Schützt den PC vor einer Flut von Verbindungen,
+                           z. B. durch ein defektes Gerät oder einen
+                           Netzwerkscanner. Normale Geräte versuchen es
+                           einfach etwas später erneut. 0 = keine Grenze.
+  RelayDebugLog            (Standard 0) 1 = der Hilfsprozess protokolliert
+                           zusätzlich jeden weitergeleiteten Datenblock
+                           (sichtbar ab LogLevel 6). Nur zur Fehlersuche:
+                           Bei einer großen E-Mail sind das Hunderte Zeilen
+                           (eine je 64 KB). Ein Test mit 5 MB zeigte keine
+                           messbare Verlangsamung. Bei 0 werden nur Start,
+                           Verbindung, TLS, Fehler und das Ende jeder
+                           Verbindung (mit Bytezahlen) protokolliert -
+                           Fehler immer, der Rest ab LogLevel 6.
+  TcpTimeoutMs             (Standard 0) Wie lange, in Millisekunden, jede
+                           Abfrage nach einer neuen Verbindung oder nach
+                           Daten eines Geräts warten darf, wenn nichts da
+                           ist. AutoIt selbst verwendet 100 - weil das
+                           Programm immer nur eine Sache auf einmal tut,
+                           hielte jede dieser Wartezeiten alles andere auf
+                           (etwa 240 ms zusätzlich je SMTP-Befehl, große
+                           E-Mails nur mit etwa 1 MB/s). 0 = nicht warten.
+                           Nur für einen Vergleich ändern (100 = AutoIt-
+                           Vorgabe). Der aktuelle Wert steht im Protokoll
+                           gleich nach der Zeile "started".
+  MaxLogSizeMB             (Standard 10) Erreicht das Protokoll diese Größe
+                           (geprüft etwa einmal pro Minute), wird es in
+                           ...1.log umbenannt und eine neue Datei begonnen.
+                           0 = nie (die Datei wächst dann unbegrenzt).
+  LogGenerations           (Standard 5) Wie viele ältere Teile des
+                           Protokolls aufgehoben werden (...1.log ist der
+                           neueste, ...5.log der älteste; noch ältere werden
+                           gelöscht).
+
+Einstellungen, die in der INI-Datei fehlen, ergänzt das Programm beim Start
+automatisch mit ihren Standardwerten.
+
+Hinweis zu Proxyservern: Das Anmeldetoken wird über den Windows-Dienst
+WinHTTP erneuert, der NICHT den im Browser eingestellten Proxy verwendet.
+Kommt Ihr Netzwerk nur über einen Proxy ins Internet, klappt die Anmeldung
+im Browser, aber die Tokenerneuerung schlägt fehl ("Token refresh failed ...
+no answer from the sign-in service: no connection to the server could be
+established ..." im Protokoll). Die aktuelle WinHTTP-Einstellung zeigt
+"netsh winhttp show proxy"; die des Browsers übernehmen Sie (in einer
+Eingabeaufforderung als Administrator) mit "netsh winhttp import proxy
+source=ie", oder Sie setzen eine mit "netsh winhttp set proxy
+<host>:<port>".
+
+Jede Zahl wird beim Programmstart geprüft. Ein Wert, der keine ganze Zahl
+ist oder außerhalb eines sinnvollen Bereichs liegt (z. B. 0 bei
+HttpTimeoutMs, was "ewig warten" hieße), wird durch die Vorgabe ersetzt, und
+im Protokoll steht "Warning: INI setting [General] ...". Nur
+LoopBlockWarnMs, PreAuthTimeoutMs, AuthResultTimeoutMs, IdleCloseMs,
+MaxConnections und MaxLogSizeMB erlauben 0, um die Funktion auszuschalten;
+bei RelayDebugLog und TcpTimeoutMs ist 0 der normale Wert.
+
+
+-------------------------------------------------------------------------------
+ 15. BENACHRICHTIGUNGEN (ntfy, Telegram, Webhook, Befehl, Heartbeat)
+-------------------------------------------------------------------------------
+
+Das Programm kann sich selbst melden, wenn etwas nicht stimmt - z. B. wenn
+ein Konto eine neue Anmeldung braucht und die Geräte nicht mehr senden
+können. Alles wird im Traymenü unter Einstellungen -> Benachrichtigungen
+eingerichtet. Jedes Feld erklärt sich selbst, wenn Sie mit der Maus darauf
+zeigen, und jeder Kanal hat eine Schaltfläche "Test", die eine Testnachricht
+mit den gerade eingetragenen Werten sendet (ohne vorheriges Speichern); das
+Ergebnis steht unten im Fenster und im Protokoll. "Speichern" verwendet die
+neuen Einstellungen sofort, "Abbrechen" (oder das X) verwirft sie.
+
+Die Nachrichten sind in der Sprache des Programms geschrieben (Abschnitt 5).
+
+E-Mail ist bewusst KEIN Kanal: Im wichtigsten Fall - die Anmeldung ist
+abgelaufen - kann der Proxy selbst keine E-Mail senden.
+
+Fünf Kanäle lassen sich unabhängig voneinander einschalten:
+
+  ntfy        Push-Nachrichten aufs Handy (ntfy-App) - der einfachste Weg.
+  Telegram    Nachrichten eines eigenen Telegram-Bots in Ihren Chat, eine
+              Gruppe oder einen Kanal.
+  Webhook     Ein HTTPS-POST mit einem JSON-Text an einen Dienst Ihrer Wahl:
+              Microsoft Teams, Slack, Discord, Mattermost, Home Assistant,
+              n8n, Node-RED, Zapier/Make, SMS-Gateways mit HTTP-API ...
+  Befehl      Führt für jede Nachricht ein eigenes Programm oder Skript aus.
+  Heartbeat   Funktioniert umgekehrt: Der Proxy ruft regelmäßig eine
+              Ping-Adresse auf, und ein Überwachungsdienst schlägt Alarm,
+              wenn die Pings ausbleiben - siehe 15.5. Nur so erfahren Sie
+              von einem Proxy, der abgestürzt ist, hängt oder auf einem
+              ausgeschalteten PC läuft.
+
+Diese Ereignisse werden gemeldet (jedes lässt sich ausschalten; in der
+Vorgabe sind alle eingeschaltet):
+
+  Anmeldung erforderlich   Ein Konto braucht eine neue Anmeldung
+                           (widerrufen, abgelaufen, Passwort geändert) - und
+                           beim Programmstart für jedes aktive Konto, das
+                           noch nicht angemeldet ist.
+  Tokenerneuerung          Das Zugriffstoken konnte zweimal in Folge nicht
+  fehlgeschlagen           erneuert werden (ein einzelner Fehler ist oft nur
+                           ein kurzer Aussetzer bei Microsoft/Google und
+                           wird nicht gemeldet).
+  E-Mail vom Mailserver    Der echte Mailserver hat eine E-Mail nicht
+  abgelehnt                angenommen (mit Absender, Empfänger, Betreff und
+                           der Antwort - z. B. "Senden als" nicht erlaubt,
+                           Abschnitt 9).
+  Wiederholte Fehler       Drei Fehler für dasselbe Konto innerhalb von 15
+                           Minuten: Fehlerantworten des Mailservers, nicht
+                           beantwortete Anmeldungen, gar keine Verbindung
+                           zum Mailserver, abgelehntes STARTTLS, ein Gerät,
+                           das mangels gültigem Zugriffstoken nicht senden
+                           konnte, oder Geräte, die wegen des
+                           Verbindungslimits abgewiesen wurden. SOFORT (ohne
+                           auf drei zu warten) gemeldet wird, wenn der
+                           lokale SMTP-Port eines Kontos nicht geöffnet
+                           werden kann, z. B. weil ihn ein anderes Programm
+                           belegt - dann kann sich gar kein Gerät verbinden.
+  Proxy war blockiert      Mindestens so viele Sekunden lang (Standard 60)
+                           konnte nichts angenommen oder weitergeleitet
+                           werden (gesendet, sobald es vorbei ist; nicht bei
+                           Standby des PCs). Dazu muss "Warnung:
+                           Hauptschleife blockiert" unter Einstellungen ->
+                           Erweitert eingeschaltet sein.
+  Proxy gestartet /        Wenn das Programm startet und wenn es über
+  beendet                  "Beenden" beendet wird - und auch, wenn Windows
+                           heruntergefahren oder neu gestartet wird (z. B.
+                           für ein Update) oder sich der Benutzer abmeldet;
+                           die Nachricht nennt den Grund. Windows lässt
+                           dafür nur wenige Sekunden: Ist das Netzwerk dann
+                           schon weg, geht die Nachricht verloren. Ein
+                           Absturz oder Stromausfall lässt sich so nicht
+                           melden - dafür gibt es den Heartbeat (15.5).
+
+"E-Mail abgelehnt" und "Wiederholte Fehler" zählen nur E-Mails, die für Ihre
+Geräte und Programme weitergeleitet wurden. Die Test-E-Mail (Abschnitt 9)
+und der Verbindungstest (Abschnitt 6) lösen sie NICHT aus: Deren Ergebnis
+sehen Sie ohnehin im Fenster, und ein absichtlich scheiternder Test (etwa um
+"Senden als" zu prüfen) darf weder die Begrenzung verbrauchen - sonst würde
+eine echte Ablehnung kurz danach nicht gemeldet - noch später zu einer
+irreführenden Entwarnung führen. "Anmeldung erforderlich" und
+"Tokenerneuerung fehlgeschlagen" können dagegen auch bei einem Test
+entstehen: Sie beschreiben den Zustand des Kontos.
+
+Entwarnung ("Wieder in Ordnung"): Ist ein gemeldetes Problem behoben (das
+Konto ist wieder angemeldet, das Token wurde erneuert, eine E-Mail wurde
+angenommen), folgt eine kurze Nachricht "Wieder in Ordnung: ...". Das lässt
+sich ausschalten.
+
+Kann eine Nachricht nicht gesendet werden - z. B. weil das Internet
+ausgefallen ist, was oft selbst die Ursache ist -, versucht es der Proxy
+nach 2 und nach 10 Minuten erneut (nur über die fehlgeschlagenen Kanäle) und
+gibt dann auf; alles steht im Protokoll. Ist das Problem behoben, bevor die
+Nachricht je ankam, sagt die Entwarnung das und wiederholt, was das Problem
+war und seit wann es bestand.
+
+Begrenzung: Dasselbe Ereignis für dasselbe Konto wird höchstens einmal
+innerhalb der Minuten unter "Erneut frühestens nach" gesendet (Standard 60,
+0 = keine Grenze), damit eine Störung beim Anbieter Ihr Handy nicht flutet.
+Wurde ein Problem als behoben gemeldet, wird sein nächstes Auftreten wieder
+sofort gemeldet.
+
+So funktioniert es (und warum es den E-Mail-Verkehr nie bremst): Der Proxy
+entscheidet nur, dass eine Nachricht fällig ist. Das Senden übernimmt eine
+zweite, kurzlebige Kopie des Programms ("SMTPOAuth2Proxy.exe /notify ..."),
+die unsichtbar im Hintergrund läuft und sich selbst beendet - ein langsamer
+oder nicht erreichbarer Dienst hält also nichts auf. Ihr Ergebnis steht im
+normalen Protokoll:
+
+  Notification queued (ntfy,webhook, PID 4711): Anmeldung erforderlich ...
+  Notification [reauth (x@y) | PID 4711]: ntfy: sent to ntfy.sh (HTTP 200)
+  Notification error [reauth (x@y) | PID 4711]: webhook: ... answered HTTP 404 - ...
+
+Webhook- und Ping-URLs und das ntfy-Zugriffstoken wirken wie Passwörter: Sie
+werden verschlüsselt in der INI-Datei gespeichert (Abschnitt 11) und nie
+protokolliert - nur der Name des Servers.
+
+Beachten Sie: Die Nachrichten enthalten Kontonamen und bei einer abgelehnten
+E-Mail Absender, Empfänger und Betreff. Denken Sie daran, wenn Sie einen
+öffentlichen Dienst wählen (siehe die Hinweise zu ntfy-Themen unten).
+
+
+ 15.1 ntfy - Push-Nachrichten aufs Handy
+ ---------------------------------------
+
+ntfy (https://ntfy.sh) ist ein kostenloser Push-Dienst. Auf dem öffentlichen
+Server ntfy.sh sind weder Konto noch Registrierung nötig:
+
+  1. Installieren Sie die ntfy-App auf dem Handy (Android: Google Play oder
+     F-Droid; iPhone: App Store). Am PC geht auch die Webseite
+     https://ntfy.sh/app.
+  2. Öffnen Sie Einstellungen -> Benachrichtigungen. Solange noch kein Thema
+     gespeichert ist, steht im Feld "Thema" schon ein Vorschlag:
+     SMTPOAuth2Proxy- und 8 zufällige Buchstaben und Ziffern (z. B.
+     SMTPOAuth2Proxy-k7Qm2xPa). Jeder, der den Namen eines Themas auf
+     ntfy.sh kennt, kann dessen Nachrichten lesen - der Name darf also nicht
+     erratbar sein. (Sie können auch einen eigenen wählen: Buchstaben,
+     Ziffern, - und _.) Der Vorschlag bleibt bis zum nächsten Programmstart
+     gleich, Sie können das Fenster zwischendurch schließen.
+  3. Tippen Sie in der App auf "+" (Thema abonnieren) und geben Sie genau
+     diesen Namen ein (Groß- und Kleinschreibung zählt). "Anderen Server
+     verwenden" bleibt für ntfy.sh ausgeschaltet.
+  4. Zurück im Fenster: "Über ntfy senden" ankreuzen (Server
+     https://ntfy.sh), auf "Test" klicken - die Testnachricht sollte nach
+     wenigen Sekunden auf dem Handy erscheinen. Dann "Speichern" - erst
+     jetzt ist das Thema gespeichert.
+
+Probleme werden mit hoher Priorität gesendet (das Handy gibt je nach
+Einstellung der App auch dann einen Ton aus, wenn Benachrichtigungen leise
+gestellt sind), Entwarnungen und Start/Ende mit normaler.
+
+Bekanntes Problem (Stand Dezember 2026) - ntfy.sh und das iPhone: ntfy.sh
+übergibt Push-Nachrichten an Google Firebase, das sie ans Handy weiterreicht
+(beim iPhone an den Push-Dienst von Apple). Seit November 2026 verwirft
+Firebase einen großen Teil davon in einem stündlich wiederkehrenden
+Zeitfenster, etwa von Minute 55 bis Minute 23. Im Protokoll steht dann
+"ntfy: sent to ntfy.sh (HTTP 200)" - ntfy.sh hat die Nachricht
+angenommen -, aber es kommt kein Push an. Die Nachricht liegt auf dem Server
+und erscheint, wenn man die App öffnet. Der Entwickler von ntfy plant eine
+Lösung; verwenden Sie bis dahin Telegram (15.2) als Hauptkanal für wichtige
+Nachrichten und ntfy nur zusätzlich.
+Einzelheiten: https://github.com/binwiederhier/ntfy/issues/2249
+
+Geschützte Themen (optional): Soll niemand die Nachrichten lesen können, der
+das Thema errät, verwenden Sie einen eigenen ntfy-Server mit Benutzerkonten
+oder ein reserviertes Thema eines bezahlten ntfy.sh-Tarifs. Erstellen Sie in
+der ntfy-Web-App ein Zugriffstoken (Account -> Access tokens, es beginnt mit
+"tk_") und tragen Sie es unter "Token" ein. Bei einem eigenen Server tragen
+Sie dessen Adresse unter "Server" ein (z. B. https://ntfy.example.com) und
+in der App denselben unter "Anderen Server verwenden".
+
+
+ 15.2 Telegram - Nachrichten von einem eigenen Bot
+ -------------------------------------------------
+
+Telegram-Bots sind kostenlos. Der Proxy sendet seine Nachrichten als ein
+solcher Bot - in Ihren privaten Chat mit ihm, in eine Gruppe oder einen
+Kanal.
+
+  1. Bot anlegen: Öffnen Sie in Telegram einen Chat mit @BotFather (dem
+     offiziellen Bot zum Anlegen von Bots, mit blauem Haken) und senden Sie
+     /newbot. Wählen Sie einen Anzeigenamen (z. B. "Mein SMTP-Proxy") und
+     einen Benutzernamen, der auf "bot" endet (z. B. MeinProxyAlarmBot).
+     BotFather antwortet mit dem Bot-Token - es sieht aus wie
+     123456789:AAH...xyz. Wer das Token hat, steuert den Bot; behalten Sie
+     es also für sich.
+  2. Dem Bot schreiben: Öffnen Sie den Chat mit Ihrem neuen Bot (BotFather
+     zeigt einen Link) und tippen Sie auf "Start" oder senden Sie eine
+     beliebige Nachricht. Ein Bot darf nur Personen schreiben, die ihm
+     zuerst geschrieben haben.
+     Gruppe: den Bot in die Gruppe aufnehmen und dort eine Nachricht senden
+     (wird sie nicht gefunden, "/start@<Name des Bots>" senden).
+     Kanal: den Bot zum Administrator des Kanals machen; die Chat-ID ist
+     dann @kanalname (öffentlicher Kanal) oder eine Zahl, die mit -100
+     beginnt (privater Kanal).
+  3. Unter Einstellungen -> Benachrichtigungen "Über Telegram senden"
+     ankreuzen, das Bot-Token einfügen und auf "ID suchen" klicken. Der
+     Proxy fragt Telegram, welche Chats dem Bot zuletzt geschrieben haben,
+     und trägt die ID ein, wenn es genau einer ist (sonst stehen alle unten
+     im Fenster - tragen Sie die richtige von Hand ein). Dann "Test" - die
+     Nachricht sollte nach wenigen Sekunden ankommen - und "Speichern".
+
+Probleme kommen mit Ton an; Entwarnungen und Start/Ende ohne Ton. Die
+Nachrichten sind reiner Text. Das Bot-Token wird verschlüsselt gespeichert
+und nie protokolliert.
+
+Hinweise:
+  - Telegram merkt sich nur etwa 24 Stunden, wer dem Bot geschrieben hat -
+    schreiben Sie ihm kurz vor dem Klick auf "ID suchen".
+  - Ein Bot, den ein anderes Programm mit einem Webhook verwendet, lässt
+    sich nicht nach seinen Chats fragen (Telegram antwortet HTTP 409) -
+    verwenden Sie für den Proxy einen eigenen Bot.
+  - Chats mit Bots sind nicht Ende-zu-Ende-verschlüsselt; die Nachrichten
+    laufen über die Server von Telegram. Sie enthalten Kontonamen und bei
+    einer abgelehnten E-Mail Absender, Empfänger und Betreff.
+
+
+ 15.3 Webhooks - Teams, Slack, Discord, Home Assistant und andere
+ ----------------------------------------------------------------
+
+Ein Webhook ist eine Internetadresse eines Dienstes, die Nachrichten
+annimmt: Der Dienst gibt Ihnen die Adresse (URL), und der Proxy sendet jede
+Nachricht als HTTPS-POST mit einem kurzen JSON-Text dorthin. Welches JSON
+erwartet wird, ist unterschiedlich - die Auswahlliste mit den Vorgaben füllt
+für die gängigen Dienste die richtige Vorlage aus; Sie können sie danach
+anpassen. Allgemein:
+
+  1. Den Webhook im Dienst anlegen und seine URL kopieren (siehe unten).
+  2. Unter Einstellungen -> Benachrichtigungen "An einen Webhook senden"
+     ankreuzen, die URL einfügen, die passende Vorgabe wählen, auf "Test"
+     klicken, dann "Speichern".
+
+Die Webhook-URL ist praktisch ein Passwort - wer sie hat, kann in Ihren
+Kanal schreiben. Gelangt sie nach außen, löschen Sie den Webhook im Dienst
+und legen Sie einen neuen an.
+
+Microsoft Teams (Workflows):
+  Die alten "Incoming Webhook"-Connectors von Microsoft 365 wurden
+  eingestellt; Teams verwendet dafür jetzt "Workflows" (Power Automate).
+  1. In Teams den Kanal (oder Chat) öffnen, der die Nachrichten erhalten
+     soll, neben seinem Namen auf "..." -> "Workflows" klicken (oder die App
+     Workflows öffnen).
+  2. Die Vorlage "Webhookwarnungen an einen Kanal senden" wählen (englisch
+     "Send webhook alerts to a channel", in manchen Mandanten "Post to a
+     channel when a webhook request is received").
+  3. Team und Kanal wählen und speichern. Die Detailseite zeigt dann die
+     Webhook-URL - kopieren Sie sie.
+  4. Vorgabe: "Microsoft Teams (Workflows)" (eine Adaptive Card mit
+     Überschrift, Nachricht und Uhrzeit).
+  Der Workflow läuft unter dem Konto, das ihn angelegt hat; wird dieses
+  entfernt, bleiben die Nachrichten aus. Teams antwortet mit HTTP 202 - das
+  ist ein Erfolg.
+
+Slack:
+  1. https://api.slack.com/apps -> "Create New App" -> "From scratch", den
+     Arbeitsbereich wählen.
+  2. "Incoming Webhooks" -> einschalten -> "Add New Webhook to Workspace",
+     den Kanal wählen -> die URL kopieren (https://hooks.slack.com/...).
+  3. Vorgabe: "Slack / Mattermost / Rocket.Chat".
+  (Mattermost und Rocket.Chat: in den Integrationen des Servers einen
+  "Incoming Webhook" anlegen; dasselbe Format.)
+
+Discord:
+  1. Servereinstellungen (oder Kanaleinstellungen) -> "Integrationen" ->
+     "Webhooks" -> "Neuer Webhook", den Kanal wählen.
+  2. "Webhook-URL kopieren".
+  3. Vorgabe: "Discord".
+
+Home Assistant:
+  1. Eine Automation mit dem Auslöser "Webhook" anlegen. Home Assistant
+     zeigt eine Webhook-ID; die URL lautet
+     https://<Ihr Home Assistant>/api/webhook/<Webhook-ID>
+     (von außerhalb nur, wenn Home Assistant von dort erreichbar ist, z. B.
+     über Nabu Casa; steht der Proxy im selben Netzwerk, genügt die lokale
+     Adresse).
+  2. Vorgabe: "Alle Felder". In den Aktionen der Automation stehen die Werte
+     als {{ trigger.json.title }}, {{ trigger.json.message }},
+     {{ trigger.json.account }}, {{ trigger.json.event }} usw. bereit - z. B.
+     für eine Benachrichtigung an die Home-Assistant-App.
+
+n8n, Node-RED, Zapier, Make und ähnliche:
+  Einen "Webhook"-Startknoten/Auslöser anlegen (Methode POST), seine URL
+  kopieren, Vorgabe "Alle Felder". Das JSON enthält dann: text (eine fertige
+  einzeilige Nachricht), title, message, event, account, time, host, app.
+
+Platzhalter in der Vorlage (JSON-gerecht eingesetzt, Anführungszeichen oder
+Zeilenumbrüche in einem Wert können das JSON also nicht beschädigen):
+
+  {headline}  "<Programm> (<PC-Name>): <Titel>"
+  {title}     z. B. "Anmeldung erforderlich"
+  {message}   "<Konto>: <Beschreibung>" (nur die Beschreibung, wenn kein
+              Konto beteiligt ist)
+  {text}      nur die Beschreibung
+  {account}   das Konto oder leer
+  {event}     ein Kürzel, unabhängig von der Sprache: reauth, refreshfail,
+              refused, errors, loopblock, start, stop, clear_<Kürzel>
+              (Entwarnung zu einem Problem), test
+  {time}      Ortszeit, JJJJ-MM-TT hh:mm:ss
+  {host}      Name des PCs
+  {app}       Name des Programms
+
+Als Erfolg gilt jede HTTP-Antwort von 200 bis 299; alles andere steht als
+"Notification error" mit der Antwort des Dienstes im Protokoll.
+
+
+ 15.4 Befehl - eigenes Programm oder Skript
+ ------------------------------------------
+
+Für alles, was keinen eigenen Kanal hat (Signal über signal-cli, ein
+Monitoring-Agent, ein Mail-Tool, das über einen anderen Server sendet, ein
+Skript, das in ein Ticketsystem schreibt ...). Die Befehlszeile wird
+unsichtbar über cmd.exe ausgeführt, mit denselben Platzhaltern wie in der
+Webhook-Vorlage, zum Beispiel:
+
+  powershell -NoProfile -ExecutionPolicy Bypass -File C:\Scripts\notify.ps1 "{event}" "{message}"
+
+Zeichen, die die Befehlszeile auswerten würde (< > | & ^ % und "), werden
+aus den eingesetzten Werten entfernt, damit ein Wert nie selbst zu einem
+Befehl werden kann. Unverändert stehen die Werte dem Programm als
+Umgebungsvariablen zur Verfügung: FSBSMTP_EVENT, FSBSMTP_TITLE,
+FSBSMTP_HEADLINE, FSBSMTP_TEXT, FSBSMTP_MESSAGE, FSBSMTP_ACCOUNT,
+FSBSMTP_TIME, FSBSMTP_HOST (in PowerShell z. B. $env:FSBSMTP_MESSAGE).
+Exitcode 0 gilt als Erfolg; das Programm wartet höchstens 30 Sekunden darauf
+(ein dann noch laufender Befehl läuft weiter, und das Protokoll vermerkt
+es). Der Befehl läuft unter demselben Windows-Benutzer wie der Proxy.
+
+
+ 15.5 Heartbeat - Alarm, wenn der Proxy selbst ausfällt
+ ------------------------------------------------------
+
+Alle anderen Kanäle brauchen einen funktionierenden Proxy. Ist er
+abgestürzt, hängt er oder ist der PC aus oder offline, kann er nichts mehr
+melden. Dafür gibt es den Heartbeat: Der Proxy ruft alle paar Minuten
+(Standard 5) die "Ping-URL" eines Überwachungsdienstes auf - aber nur,
+solange seine Hauptschleife wirklich läuft. Bleiben die Pings aus, schlägt
+der DIENST Alarm (per E-Mail, App, SMS, Teams, ntfy ... - dort eingestellt).
+
+Stellen Sie im Dienst denselben Abstand ein wie im Proxy und dazu eine
+mindestens ebenso lange Karenzzeit (z. B. 5 Minuten Abstand, 10 Minuten
+Karenz) - das geöffnete Traymenü hält das Programm an (Abschnitt 10), und
+ein einzelner Ping kann verloren gehen.
+
+Hinweis: Auch ein normales Beenden oder das Herunterfahren des PCs stoppt
+die Pings und führt nach Abstand + Karenzzeit zum Alarm. Pausieren Sie die
+Überwachung bei Bedarf vor geplanten Wartungen.
+
+healthchecks.io (kostenloser Tarif für wenige Überwachungen):
+  1. Unter https://healthchecks.io registrieren (eine E-Mail-Adresse
+     genügt).
+  2. "Add Check": Name z. B. "SMTP-Proxy <PC-Name>", "Period" 5 Minuten,
+     "Grace Time" 10 Minuten.
+  3. Die Ping-URL kopieren - https://hc-ping.com/<uuid>.
+  4. Unter "Integrations" wählen, wie Sie alarmiert werden (E-Mail ist schon
+     eingerichtet; sonst Teams, Slack, Telegram, ntfy, SMS ...).
+  5. Unter Einstellungen -> Benachrichtigungen "Regelmäßig einen Ping
+     senden" ankreuzen, die URL einfügen, Abstand 5, auf "Test" klicken -
+     die Überwachung wechselt auf "up" -, dann "Speichern".
+  (healthchecks.io lässt sich auch auf einem eigenen Server betreiben - die
+  Software ist quelloffen.)
+
+Uptime Kuma (eigener Überwachungsserver):
+  1. "Neuen Monitor hinzufügen", Typ "Push", ein Name.
+  2. Prüfintervall z. B. 360 Sekunden (etwas mehr als die 5 Minuten des
+     Proxys), Wiederholungen nach Wunsch.
+  3. Die Push-URL kopieren - sie sieht aus wie
+     https://kuma.example.com/api/push/<token>?status=up&msg=OK&ping=
+     - und unverändert einfügen.
+  4. Die Benachrichtigung (E-Mail, Teams, ntfy, ...) in Uptime Kuma
+     einrichten.
+
+Better Stack, Cronitor, PRTG, Zabbix, Checkmk und andere bieten dasselbe
+unter Namen wie "Heartbeat", "Push-Monitor", "HTTP-Push-Sensor" oder
+"passive Prüfung": Überall, wo Sie eine Adresse erhalten, die regelmäßig
+aufgerufen wird (GET) und bei Ausbleiben Alarm auslöst, funktioniert es.
+
+Erfolgreiche Pings stehen erst ab LogLevel 6 im Protokoll (sonst gäbe es
+alle fünf Minuten eine Zeile); ein fehlgeschlagener immer.
+
+
+ 15.6 Einstellungen in der INI-Datei
+ -----------------------------------
+
+Alles steht im Abschnitt [Notify] der SMTPOAuth2Proxy.ini und wird
+normalerweise nur im Fenster "Benachrichtigungen" geändert:
+
+  NtfyEnabled, NtfyServer (https://ntfy.sh), NtfyTopic, NtfyTokenEnc
+  TelegramEnabled, TelegramTokenEnc, TelegramChatId
+  WebhookEnabled, WebhookUrlEnc, WebhookTemplate
+  CommandEnabled, Command
+  HeartbeatEnabled, HeartbeatUrlEnc, HeartbeatIntervalMin (5, 1-1440)
+  MinIntervalMin (60, 0-1440), LoopBlockSec (60, 10-3600), AllClear (1)
+  EventReauth, EventRefreshFail, EventRefused, EventErrors,
+  EventLoopBlock, EventStartStop (alle 1 = ein)
+
+Die Schlüssel mit der Endung "Enc" sind verschlüsselt (Windows DPAPI, nur
+für denselben Windows-Benutzer auf demselben PC lesbar) - sie lassen sich
+nicht von Hand in die INI-Datei schreiben; verwenden Sie das Fenster.
+
+
+-------------------------------------------------------------------------------
+ 16. AUSBLICK (MÖGLICHE SPÄTERE ÄNDERUNGEN)
+-------------------------------------------------------------------------------
+
+Ideen und geplante Verbesserungen, die noch nicht umgesetzt sind. Nichts
+davon ist versprochen; das meiste lohnt sich erst, wenn das jeweilige
+Problem wirklich auftritt. Die Kürzel in Klammern (C6, L1, ...) sind die
+Namen, unter denen die Punkte in den Kommentaren des Programms stehen. Der
+Aufwand ist grob geschätzt und schließt Tests ein.
+
+1. Zurückgestellt
+   1.1 Tokenerneuerung, ohne den Proxy anzuhalten (C6). Das Erneuern des
+       Zugriffstokens ist eine kurze HTTPS-Anfrage von normalerweise etwa
+       0,3 s - in dieser Zeit leitet der Proxy nichts weiter. Während der
+       Störung bei Microsoft 365 am 12./13. November 2026 dauerte sie 5,9 s
+       und 12,3 s. Mögliche Lösungen: eine asynchrone WinHTTP-Anfrage, die
+       die Hauptschleife abfragt, oder ein kurzlebiger eigener Prozess (wie
+       beim Senden von Benachrichtigungen), der die neuen Tokens zurückgibt.
+       Die Anmeldung im Browser bleibt, wie sie ist. Aufwand: 2-3 h.
+   1.2 Aufteilung in einen Windows-Dienst und ein Tray-Programm (L1). Der
+       Proxy selbst (Annehmen, Weiterleiten, Tokenerneuerung, Protokoll,
+       Benachrichtigungen) liefe als Windows-Dienst - ohne Menü und Fenster,
+       sodass die Oberfläche das Weiterleiten nie mehr anhalten kann, und
+       auch ohne angemeldeten Benutzer. Ein eigenes Tray-Programm würde ihn
+       nur steuern, seinen Zustand zeigen und die Browser-Anmeldung
+       übernehmen. Offen: Das Dienstkonto muss die verschlüsselten
+       Zugangsdaten lesen können, geänderte Einstellungen müssen den
+       laufenden Dienst erreichen, und nach einer Anmeldung müssen die
+       Tokens übergeben werden. Aufwand: etwa 15-25 h.
+   1.3 Ein Test mit vielen E-Mails schnell hintereinander und gleichzeitig.
+       Aufwand: 1-2 h.
+   1.4 PowerShell-Ausführungsrichtlinie per Gruppenrichtlinie (F2). Eine
+       Richtlinie wie "AllSigned" hat Vorrang vor "-ExecutionPolicy Bypass"
+       und verhindert den Hilfsprozess (was ein Administrator heute tun
+       kann, steht in Abschnitt 10). Mögliche Lösungen: das Hilfsskript über
+       -EncodedCommand statt als Datei übergeben oder als feste, signierte
+       .ps1 mitliefern (heute wird es bei jedem Start neu geschrieben, eine
+       Signatur ginge verloren). Aufwand: 2-4 h.
+   1.5 Verschlüsselung zu den Geräten (G4): lokales STARTTLS mit eigenem
+       Zertifikat für Geräte, die nur verschlüsselt senden. Aufwand: 4-6 h.
+   1.6 Automatischer zweiter Anmeldeversuch (O3). Beantwortet der Mailserver
+       die XOAUTH2-Anmeldung nicht innerhalb von etwa 12 s (so bei der
+       Störung am 12. November 2026; ein Wiederholen von Hand klappte
+       sofort), im Hintergrund eine zweite Verbindung aufbauen, sich dort
+       anmelden und das wartende Gerät darauf umschalten - zusammen etwa
+       16 s, deutlich innerhalb der üblichen 30 s eines Geräts. Lohnt sich
+       nur, wenn das öfter vorkommt (im Protokoll klar erkennbar: "did not
+       answer the sign-in"). Aufwand: 2-3 h.
+   1.7 Ergänzungen bei den Benachrichtigungen (Abschnitt 15):
+       1.7.1 Beim normalen Beenden ein "fail"-Signal an den
+             Heartbeat-Dienst senden, damit dieser es sofort meldet und
+             nicht erst nach Abstand + Karenzzeit. Aufwand: etwa 0,5 h.
+   1.8 Installation über winget, die Paketverwaltung von Windows ("winget
+       install fixsomebits.SMTPOAuth2Proxy", später "winget upgrade" für
+       Updates). Dafür wird eine kleine Beschreibungsdatei ("Manifest") bei
+       Microsofts öffentlichem winget-Verzeichnis eingereicht
+       (github.com/microsoft/winget-pkgs); sie verweist auf das ZIP des
+       GitHub-Releases. Das Manifest wird automatisch und von Microsoft
+       geprüft - die Signatur der .exe hilft dabei. Jede neue Version
+       braucht ein aktualisiertes Manifest (automatisierbar, z. B. mit
+       "wingetcreate update"). Hinweis: winget installiert in einen eigenen
+       Ordner, der für INI-Datei und Protokoll beschreibbar bleiben muss
+       (Abschnitt 2). Aufwand: 1-2 h und die Prüfung durch Microsoft.
+
+2. Geschwindigkeit (zurzeit gut - nur falls wieder Probleme auftreten)
+   2.1 Das Gerät sofort selbst begrüßen und sein EHLO lokal beantworten,
+       während der Hilfsprozess parallel startet (G1; dessen Start dauert
+       heute etwa 1 s). Aufwand: 2-3 h.
+   2.2 Den Hilfsprozess erst nach der Prüfung des lokalen Passworts starten
+       (G2, baut auf 2.1 auf) - Verbindungen ohne Anmeldung kosten dann fast
+       nichts. Aufwand: 1-2 h.
+   2.3 Einen Hilfsprozess vorab gestartet und verbunden bereithalten (G3),
+       damit eine neue Verbindung nicht auf den Start von PowerShell wartet
+       (gemessen: etwa 0,8 s der rund 2,3 s einer kleinen E-Mail). Aufwand:
+       3-4 h.
+   2.4 Während einer Browser-Anmeldung liest das Programm die Antwort des
+       Browsers in einer kurzen Schleife, die nichts weiterleitet (G5) - bis
+       zu 2 s je Anfrage. Mit 1.2 ohnehin gelöst. Aufwand: 0,5-1 h.
+   2.5 Messen, wo die übrigen etwa 31 ms je 64-KB-Block einer großen E-Mail
+       bleiben (I1; heute brauchen 5 MB etwa 6 s). Aufwand: 1-2 h.
+   2.6 Die Zeitauflösung von Windows beim Start auf 1 ms setzen (I2), falls
+       2.5 zeigt, dass die 31 ms zwei Schritte des üblichen
+       15,6-ms-Zeitgebers sind. Aufwand: etwa 0,5 h.
+
+
+===============================================================================
+ ENDE DER ANLEITUNG
+===============================================================================

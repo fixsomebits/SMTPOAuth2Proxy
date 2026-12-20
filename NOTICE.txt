@@ -1,0 +1,36 @@
+FixSomeBits SMTPOAuth2Proxy
+Local SMTP-to-OAuth2 proxy for Windows
+Copyright 2026 Markus Debus
+https://github.com/fixsomebits/SMTPOAuth2Proxy
+
+fixsomebits is a private, non-commercial hobby project.
+Website: https://www.fixsomebits.net  -  Contact: info@fixsomebits.net
+
+Licensed under the Apache License, Version 2.0 (file LICENSE.txt).
+
+This product is based on the concept and design of email-oauth2-proxy
+(https://github.com/simonrob/email-oauth2-proxy), a project by Simon
+Robinson licensed under the Apache License, Version 2.0.
+SMTPOAuth2Proxy is a separate implementation in AutoIt,
+reduced to SMTP.
+
+Microsoft 365, Outlook.com, Google Workspace and Gmail are trademarks of
+their respective owners. This project is not affiliated with them.
+
+--------------------------------------------------------------------------
+Disclaimer / Haftungsausschluss
+--------------------------------------------------------------------------
+
+(EN) This software is provided free of charge as a private, non-commercial
+project, WITHOUT ANY WARRANTY. Use it at your own risk and keep backups.
+Liability is limited to intent and gross negligence as far as the law
+allows; mandatory statutory liability remains unaffected. Sections 7 and 8
+of the Apache License 2.0 apply in addition.
+
+(DE) Diese Software wird unentgeltlich als privates, nicht-kommerzielles
+Projekt bereitgestellt, ohne Gewähr für Fehlerfreiheit, Eignung für einen
+bestimmten Zweck oder ununterbrochenen Betrieb. Die Nutzung erfolgt auf
+eigenes Risiko; legen Sie vor dem Einsatz Datensicherungen an. Der Autor
+haftet nur für Vorsatz und grobe Fahrlässigkeit (§§ 521, 523, 524 BGB);
+zwingende gesetzliche Haftung bleibt unberührt. Ergänzend gelten die
+Abschnitte 7 und 8 der Apache License 2.0.
